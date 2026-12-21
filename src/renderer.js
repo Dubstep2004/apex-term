@@ -81,6 +81,7 @@ $('#lockInput').onkeydown = e => { if (e.key === 'Enter') tryUnlock(); };
 async function lockNow() {
   const r = await api.lock();
   if (!r.ok) return toast(r.error);
+  if (r.mode === 'vault') return window.onVaultLocked && onVaultLocked();
   showLock();
 }
 $('#tbLock').onclick = lockNow;
@@ -136,7 +137,7 @@ function renderTree() {
   fillFolderList();
 }
 function sessNode(s, depth, on) {
-  const tip = (s.type === 'browser' ? s.url : `${s.user}@${s.host}:${s.port}`) + (s.note ? '\n' + s.note : '');
+  const tip = (s.hidden ? '🔒 IP и логин в сейфе — откроются после пароля сейфа' : s.type === 'browser' ? s.url : `${s.user}@${s.host}:${s.port}`) + (s.note ? '\n' + s.note : '');
   const n = h('div', { class: 'node', draggable: 'true', 'data-sid': s.id, style: `padding-left:${6 + depth * 16 + 12}px`, title: tip },
     iconEl(s.icon, sessIcon(s)), h('span', { class: 'nm', style: s.color && s.color !== '#4aa3ff' ? `color:${s.color}` : '' }, s.name || s.host), s.fav ? h('span', { class: 'fav', title: 'Избранное' }, '★') : null,
     h('span', { class: 'dot' + (on.has(s.id) ? ' on' : '') }));
@@ -402,7 +403,7 @@ function renderRecent() {
   const box = $('#recent'); box.innerHTML = '';
   const list = (set().recent || []).map(id => S.sessions.find(s => s.id === id)).filter(Boolean);
   if (!list.length) box.append(h('div', { class: 'hint' }, 'Пока пусто. Создайте сессию или импортируйте из MobaXterm.'));
-  for (const s of list) box.append(h('div', { class: 'rc', onclick: () => openSession(s) }, ico(sessIcon(s)), h('div', {}, h('b', {}, s.name), h('small', {}, s.type === 'browser' ? s.url : `${s.user}@${s.host}`))));
+  for (const s of list) box.append(h('div', { class: 'rc', onclick: () => openSession(s) }, ico(sessIcon(s)), h('div', {}, h('b', {}, s.name), h('small', {}, s.hidden ? '🔒 в сейфе' : s.type === 'browser' ? s.url : `${s.user}@${s.host}`))));
 }
 
 function openSession(s) {
@@ -462,7 +463,7 @@ function openSshTab({ session = null, quick = null, title, noShell = false, teln
     t.term = term; t.fit = fit; t.wrap = wrap; t.search = search;
     wrap.append(makeSearchBar(t));
     term.onData(d => {
-      if (t.status === 'off') { if (d.toLowerCase() === 'r' || d.toLowerCase() === 'к') reconnect(id); return; }
+      if (t.status === 'off') { const k = d.toLowerCase(); if (k === 'r' || k === 'к') reconnect(id); else if (d === '\r') closeTab(id, true); else if (k === 's' || k === 'ы') saveTermOutput(t); return; }
       if (multi) { for (const x of tabs.values()) if (x.term && x.status === 'on') api.write(x.id, d); }
       else api.write(id, d);
     });
@@ -484,7 +485,7 @@ function openSshTab({ session = null, quick = null, title, noShell = false, teln
     });
     wrap.addEventListener('mousedown', () => { if (splitMode && activeId !== id) activate(id); });
     if (!local && document.documentElement.classList.contains('privacy')) term.writeln(`\x1b[36mПодключение к «${title}»…\x1b[0m`);
-    else if (!local) term.writeln(`\x1b[36mПодключение к ${session ? (telnet ? `${session.host}:${session.port} (Telnet)` : `${session.user}@${session.host}:${session.port}`) : `${quick.user}@${quick.host}:${quick.port}`}…\x1b[0m`);
+    else if (!local) term.writeln(`\x1b[36mПодключение к ${session ? (telnet ? `${session.host}:${session.port} (Telnet)` : (session.hidden || !session.host || isPrivacy?.() ? `«${session.name}»` : `${session.user}@${session.host}:${session.port}`)) : `${quick.user}@${quick.host}:${quick.port}`}…\x1b[0m`);
   } else {
     view.append(h('div', { class: 'sftpview' }, h('div', { class: 'homebox' }, h('div', { class: 'brand' }, iconEl(session && session.icon, session ? sessIcon(session) : 'sftp'), h('div', {}, h('h1', {}, title), h('p', {}, ({ file: 'Файлы этого компьютера открыты в панели слева.', ftp: 'FTP-сессия: файлы сервера открыты в панели слева. Перетаскивайте файлы мышкой.', s3: 'Хранилище S3: файлы открыты в панели слева. Перетаскивайте файлы мышкой.' })[session && session.type] || 'SFTP-сессия: файлы сервера открыты в панели слева. Перетаскивайте файлы мышкой.'))))));
   }
@@ -500,7 +501,7 @@ async function doConnect(t, password = null, save = false) {
   let cols = 120, rows = 32;
   if (t.fit) { try { t.fit.fit(); cols = t.term.cols; rows = t.term.rows; } catch { } }
   const opts = t.session ? { sessionId: t.session.id } : { ...t.quick };
-  Object.assign(opts, { cols, rows, noShell: t.kind === 'sftp' });
+  Object.assign(opts, { cols, rows, noShell: t.kind === 'sftp', banner: sub('ssh').welcome !== false, privacy: document.documentElement.classList.contains('privacy'), monitoring: set().monitoring !== false, sftpBrowser: sub('ssh').sftpBrowser !== false });
   if (password != null) { opts.password = password; opts.savePassword = save; }
   let r;
   if (t.kind === 'local') { opts.shell = t.shell; opts.logName = 'local'; }
@@ -530,8 +531,26 @@ async function doConnect(t, password = null, save = false) {
     r.error = r.error || 'Отменено';
   }
   setStatus(t, 'off');
-  if (t.term) t.term.writeln(`\r\n\x1b[31m✖ ${r.error || 'Ошибка подключения'}\x1b[0m\r\n\x1b[33mНажмите R, чтобы переподключиться.\x1b[0m`);
+  if (t.term) sessionStopped(t, r.error || 'Ошибка подключения');
   else toast(r.error || 'Ошибка подключения');
+}
+// экран «Сессия остановлена» — как в MobaXterm
+function sessionStopped(t, error) {
+  const w = Math.max(20, Math.min(70, (t.term.cols || 80) - 4));
+  const lines = [];
+  if (error) lines.push(`\x1b[1;31mОшибка: ${error}\x1b[0m`, '');
+  lines.push(`\x1b[90m${'─'.repeat(w)}\x1b[0m`, '', '\x1b[1;31mСессия остановлена\x1b[0m');
+  lines.push('    - Нажмите \x1b[1;35m<Enter>\x1b[0m, чтобы закрыть вкладку');
+  if (!(t.session && t.session.reconnectMsg === false)) lines.push('    - Нажмите \x1b[1;35mR\x1b[0m, чтобы переподключиться');
+  lines.push('    - Нажмите \x1b[1;35mS\x1b[0m, чтобы сохранить вывод терминала в файл');
+  t.term.write('\r\n' + lines.join('\r\n') + '\r\n');
+}
+async function saveTermOutput(t) {
+  const b = t.term.buffer.active, out = [];
+  for (let i = 0; i < b.length; i++) { const l = b.getLine(i); if (l) out.push(l.translateToString(true)); }
+  while (out.length && !out[out.length - 1].trim()) out.pop();
+  const r = await api.localSaveFile('', out.join('\r\n') + '\r\n');
+  if (r && r.ok) toast('Вывод терминала сохранён: ' + r.path, 5000);
 }
 function reconnect(id) {
   const t = tabs.get(id); if (!t || t.kind === 'browser') return;
@@ -624,7 +643,7 @@ api.onNotice((id, msg) => { const t = tabs.get(id); if (t && t.term) t.term.writ
 api.onClosed(id => {
   const t = tabs.get(id); if (!t) return;
   setStatus(t, 'off');
-  if (t.term) t.term.writeln(t.session && t.session.reconnectMsg === false ? '\r\n\x1b[33m── Сессия завершена ──\x1b[0m' : '\r\n\x1b[33m── Сессия завершена. Нажмите R, чтобы переподключиться ──\x1b[0m');
+  if (t.term) sessionStopped(t);
   if (activeId === id) updateStatusBar();
 });
 
@@ -1223,6 +1242,7 @@ async function installKeyFor(s) {
   toast('Готово! Ключ установлен, теперь вход на сервер без пароля 🔑', 5000);
 }
 api.onAsk((id, type, p) => {
+  if (type === 'hostkey-changed' && window.hostKeyChanged) return hostKeyChanged(id, p);
   if (type !== 'hostkey') return api.askReply(id, false);
   $('#askTitle').textContent = 'Новый сервер';
   const b = $('#askBody'); b.innerHTML = '';
@@ -1235,7 +1255,7 @@ api.onAsk((id, type, p) => {
   showModal('#dlgAsk');
 });
 api.onToast(m => toast(m, 3500));
-api.onLocked(() => showLock());
+api.onLocked(mode => mode === 'vault' ? (window.onVaultLocked && onVaultLocked()) : showLock());
 api.onPopup(() => { if (sub('misc').popupLocal && ![...tabs.values()].some(t => t.kind === 'local')) openLocalTab(); });
 $('#tbLocal').onclick = e => localMenu(e.currentTarget);
 $('#homeLocal').onclick = e => localMenu(e.currentTarget);

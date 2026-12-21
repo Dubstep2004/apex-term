@@ -15,12 +15,12 @@ const DEF = {
   'term.log': false, 'term.logDir': '', 'term.logName': '{session}_{date}', 'term.logType': 'text',
   'term.localShell': '', 'term.homeDir': '', 'term.usePath': true,
   'monitoring': true, 'ssh.sftpBrowser': true, 'ssh.autoSwitchSftp': false, 'ssh.preserveDates': false, 'ssh.defaultUser': 'root',
-  'ssh.keepalive': true, 'ssh.showBanner': true, 'ssh.confirmNewHost': false, 'ssh.agent': 'none',
+  'ssh.keepalive': true, 'ssh.showBanner': true, 'ssh.welcome': true, 'ssh.confirmNewHost': false, 'ssh.agent': 'none',
   'display.theme': 'apex', 'display.accent': '', 'display.style': 'normal', 'display.transparency': 0, 'display.zoom': 1,
   'display.menus': 'both', 'display.toolbarStyle': 'captions', 'display.sidebar': 'left', 'display.tabNumbers': false, 'display.tabClose': true,
   'misc.multiInstance': false, 'misc.startTab': 'home', 'misc.plusAction': 'session', 'misc.beside': false, 'misc.tray': false, 'misc.closeToTray': false,
   'misc.hotkey': true, 'misc.popupLocal': false,
-  'autoLock': 0, 'lockOnMinimize': false
+  'autoLock': 0, 'lockOnMinimize': false, 'security.lockMode': 'app'
 };
 const getS = k => { const [a, b] = k.split('.'); const v = b ? (set()[a] || {})[b] : set()[a]; return v === undefined ? DEF[k] : v; };
 let draft = {};
@@ -116,6 +116,7 @@ const BUILD = {
       G('Настройки SSH',
         F('text', 'ssh.defaultUser', 'Пользователь по умолчанию', { ph: 'root' }),
         Row(F('check', 'ssh.keepalive', 'Keepalive для новых сессий'), F('check', 'ssh.showBanner', 'Показывать баннер сервера')),
+        F('check', 'ssh.welcome', 'Приветствие APEX Term при подключении (рамка с информацией, как в MobaXterm)'),
         F('check', 'ssh.confirmNewHost', 'Спрашивать подтверждение при первом подключении к новому серверу')),
       G('SSH-агент',
         F('select', 'ssh.agent', 'Брать ключи из агента', { options: [['none', 'Не использовать'], ['pageant', 'Pageant (PuTTY)'], ['openssh', 'Агент OpenSSH Windows']] }),
@@ -191,10 +192,12 @@ const BUILD = {
     const hs = await api.helloStatus();
     const mState = h('span', {}, S.hasMaster ? '✅ включена' : '⚠ выключена');
     return [
-      G('🔒 Мастер-пароль',
+      G('🔒 Пароль сейфа (мастер-пароль)',
         h('div', { class: 'line' }, h('span', {}, 'Защита паролем'), mState),
-        Hint('Защищает вход в программу и все сохранённые пароли серверов (AES-256 + шифрование Windows).'),
-        Row(Btn(S.hasMaster ? 'Сменить мастер-пароль' : 'Задать мастер-пароль', () => openMaster('set')), S.hasMaster ? Btn('Отключить', () => openMaster('remove')) : null),
+        Hint('В сейфе зашифрованы IP-адреса, логины, пароли и ключи всех серверов, а также записи сейфа паролей (AES-256 + шифрование Windows). Пока сейф закрыт, в списке видны только названия серверов.'),
+        Row(Btn(S.hasMaster ? 'Сменить пароль сейфа' : 'Задать пароль сейфа', () => openMaster('set')), S.hasMaster ? Btn('Отключить', () => openMaster('remove')) : null),
+        F('select', 'security.lockMode', 'Когда спрашивать пароль', { options: [['vault', 'Только для сейфа — программа открывается без пароля'], ['app', 'При запуске программы (и для сейфа)']] }),
+        Hint('«Только для сейфа»: программа открывается сразу, а пароль сейфа спросит один раз — при первом подключении к серверу. Кнопка «Блокировка» закрывает сейф.'),
         F('select', 'autoLock', 'Автоблокировка при простое', { num: true, options: [['0', 'Выкл'], ['5', '5 минут'], ['15', '15 минут'], ['30', '30 минут'], ['60', '1 час']] }),
         F('check', 'lockOnMinimize', 'Блокировать при сворачивании окна')),
       G('🪟 Windows Hello (PIN, отпечаток, лицо)',

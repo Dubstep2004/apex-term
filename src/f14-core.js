@@ -636,3 +636,89 @@ function showReleaseNotes(info) {
   document.body.append(d); if (window.i18nApply) i18nApply(d);
 }
 $('#updNews').onclick = () => updInfo && showReleaseNotes(updInfo);
+
+// ================= СЕЙФ: пароль только для сейфа =================
+let vaultDlg = null;
+function vaultUnlock() {
+  if (vaultDlg) return vaultDlg;
+  vaultDlg = new Promise(async res => {
+    const hs = await api.helloStatus().catch(() => ({}));
+    const inp = h('input', { type: 'password', placeholder: 'пароль сейфа', class: 'vaultpw' }), err = h('div', { class: 'vaulterr' });
+    let done = false;
+    const fin = async ok => { if (done) return; done = true; d.remove(); vaultDlg = null; if (ok) { S = await api.getStore(); renderTree(); renderRecent(); toast('🔓 Сейф открыт'); } res(ok); };
+    const go = async () => { err.textContent = 'Проверка…'; const r = await api.unlock(inp.value); if (r.ok) return fin(true); err.textContent = r.error + (r.fails > 2 ? ' — подождите перед следующей попыткой' : ''); inp.select(); };
+    const d = h('div', { class: 'modal show', style: 'z-index:90' }, h('div', { class: 'dlg vaultdlg' },
+      h('div', { class: 'vaulthead' }, h('i', { class: 'ico ico-vault vaultico' }), h('div', {}, h('b', {}, 'Сейф закрыт'), h('div', { class: 'dim small' }, 'IP-адреса, логины и пароли серверов зашифрованы. Введите пароль сейфа — он нужен один раз, пока программа открыта.'))),
+      h('div', { class: 'dlgbody' }, inp, err),
+      h('div', { class: 'dlgfoot' }, hs.enabled ? h('button', { class: 'btn', onclick: async () => { err.textContent = 'Подтвердите в окне Windows Hello…'; const r = await api.helloUnlock(); if (r.ok) fin(true); else err.textContent = r.error; } }, '🪟 Windows Hello') : null,
+        h('button', { class: 'btn ok', onclick: go }, '🔓 Открыть сейф'), h('button', { class: 'btn', onclick: () => fin(false) }, 'Отмена'))));
+    inp.onkeydown = e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') fin(false); };
+    document.body.append(d); setTimeout(() => inp.focus(), 50);
+  });
+  return vaultDlg;
+}
+window.vaultUnlock = vaultUnlock;
+window.addEventListener('apex-vault-needed', async () => { const ok = await vaultUnlock(); window.dispatchEvent(new CustomEvent('apex-vault-result', { detail: ok })); });
+window.onVaultLocked = async () => { S = await api.getStore(); renderTree(); renderRecent(); toast('🔒 Сейф закрыт: IP, логины и пароли скрыты', 3500); };
+// редактирование сессии — только с открытым сейфом (иначе в окне нет IP и логина)
+const _openSessionDialog14 = openSessionDialog;
+openSessionDialog = async function (s, folder) {
+  if (s && s.id && S.vaultLocked) { if (!await vaultUnlock()) return; s = S.sessions.find(x => x.id === s.id) || s; }
+  return _openSessionDialog14(s, folder);
+};
+// после смены режима защиты
+const _setOk14b = $('#setOk').onclick;
+$('#setOk').onclick = async () => { await _setOk14b(); S = await api.getStore(); if (S.locked) showLock(); renderTree(); };
+
+// раздел «Серверы» в сейфе: IP, логины и пароли всех серверов
+async function vaultServers(box) {
+  box.innerHTML = '';
+  const list = S.sessions.filter(s => s.type !== 'file' && s.type !== 'shell' && s.type !== 'wsl');
+  for (const s of list) {
+    const pw = h('code', { class: 'vsec' }, s.hasPassword ? '••••••••' : (s.auth === 'key' ? '🔑 вход по ключу' : '—'));
+    box.append(h('div', { class: 'vrow' }, iconEl(s.icon, sessIcon(s)), h('div', { class: 'vmain' }, h('b', {}, s.name || s.host), h('div', { class: 'dim small pii' }, `${s.user || ''}${s.user ? '@' : ''}${s.host || s.url || ''}${s.port && s.host ? ':' + s.port : ''}`), pw),
+      h('div', { class: 'acts' },
+        s.host ? h('button', { class: 'btn mini', title: 'Копировать IP', onclick: () => { api.clipWrite(s.host); toast('IP скопирован'); } }, 'IP') : null,
+        s.user ? h('button', { class: 'btn mini', title: 'Копировать логин', onclick: () => { api.clipWrite(s.user); toast('Логин скопирован'); } }, '👤') : null,
+        s.hasPassword ? h('button', { class: 'btn mini', title: 'Показать пароль', onclick: async () => { if (pw.dataset.open) { pw.textContent = '••••••••'; pw.dataset.open = ''; return; } const x = await api.vaultSessionSecret(s.id); pw.textContent = x && x.password || '—'; pw.dataset.open = '1'; } }, '👁') : null,
+        s.hasPassword ? h('button', { class: 'btn mini', title: 'Копировать пароль (очистится через 30 с)', onclick: async () => { const x = await api.vaultSessionSecret(s.id); if (x && x.password) { api.clipWrite(x.password); toast('Пароль скопирован'); setTimeout(() => { try { if (api.clipRead() === x.password) api.clipWrite(''); } catch { } }, 30000); } } }, '⎘') : null,
+        h('button', { class: 'btn mini', title: 'Изменить', onclick: () => { hideModal('#dlgTool'); openSessionDialog(s); } }, '✎'))));
+  }
+  if (!list.length) box.append(h('div', { class: 'hint' }, 'Серверов пока нет'));
+}
+const _openVault14 = openVault;
+openVault = async function () {
+  if (S.hasMaster && S.vaultLocked && !await vaultUnlock()) return;
+  await _openVault14();
+  const body = $('#toolBody'); const records = body.querySelector('.vlist'); if (!records) return;
+  const srv = h('div', { class: 'vlist' }); srv.hidden = true;
+  const tabs2 = h('div', { class: 'chips' },
+    h('button', { class: 'chip sel', onclick: e => { records.hidden = false; srv.hidden = true; [...body.querySelectorAll('.chips .chip')].forEach(c => c.classList.toggle('sel', c === e.currentTarget)); } }, '🔑 Записи'),
+    h('button', { class: 'chip', onclick: async e => { records.hidden = true; srv.hidden = false; [...body.querySelectorAll('.chips .chip')].forEach(c => c.classList.toggle('sel', c === e.currentTarget)); await vaultServers(srv); } }, `🖥 Серверы (${S.sessions.length})`));
+  records.before(tabs2); records.after(srv);
+  if (S.hasMaster) { const lk = h('button', { class: 'btn', onclick: () => { hideModal('#dlgTool'); lockNow(); } }, '🔒 Закрыть сейф'); body.querySelector('.p14bar').append(lk); }
+};
+// кнопка «Удалить APEX Term» в «О программе»
+document.addEventListener('click', e => { if (e.target && e.target.id === 'apexUninstall') { if (confirm('Запустить удаление APEX Term?\nСессии и пароли можно будет оставить.')) api.appUninstall().then(r => toast(r.ok ? 'Открываю программу удаления…' : r.error, 6000)); } });
+(function addUninstallBtn() { const about = $('#set-about'); if (about && !$('#apexUninstall')) about.append(h('div', { class: 'aboutun' }, h('button', { class: 'btn', id: 'apexUninstall', type: 'button' }, '🗑 Удалить APEX Term…'), h('span', { class: 'dim small' }, ' — сессии и пароли можно оставить на случай повторной установки'))); })();
+
+// ================= Ключ сервера изменился (как в MobaXterm) =================
+window.hostKeyChanged = function (id, p) {
+  let done = false;
+  const fin = v => { if (done) return; done = true; d.remove(); api.askReply(id, v); };
+  const more = h('div', { class: 'hkmore', hidden: true },
+    h('div', {}, 'Сохранённый ключ: ', ...p.old.map(x => h('code', {}, x))), h('div', {}, 'Ключ сейчас: ', h('code', {}, p.fp)),
+    h('p', { class: 'dim small' }, 'Если сервер недавно переустанавливали или обновляли — это нормально, примите новый ключ. Если нет — возможно, кто-то подменил сервер: откажитесь и проверьте отпечаток в панели хостинга.'));
+  const d = h('div', { class: 'modal show', style: 'z-index:92' }, h('div', { class: 'dlg hkdlg' },
+    h('div', { class: 'dlgtitle' }, `Подключение к ${isPrivacy() ? 'серверу' : p.host} (порт ${p.port})`, h('button', { class: 'x', onclick: () => fin(false) }, '✕')),
+    h('div', { class: 'dlgbody' },
+      h('div', { class: 'hktop' }, h('span', { class: 'hkwarn' }, '⚠'), h('div', {}, h('b', {}, 'Внимание: ключ сервера изменился'),
+        h('p', {}, 'Ключ сервера отличается от сохранённого при прошлом подключении. Значит, либо сервер переустановили или обновили, либо вы подключились к другому компьютеру, который выдаёт себя за этот сервер.'))),
+      h('button', { class: 'btn hkbtn ok', onclick: () => fin('replace') }, '✔ Принять новый ключ и подключиться'),
+      h('button', { class: 'btn hkbtn', onclick: () => fin(false) }, '✖ Отказаться и прервать подключение'),
+      h('button', { class: 'btn mini hkinfo', onclick: () => { more.hidden = !more.hidden; } }, 'Подробнее…'), more,
+      h('p', { class: 'dim small hknote' }, 'Если по этому адресу работают несколько серверов (виртуальный IP, балансировщик), сохраните новый ключ, не удаляя старые:'),
+      h('button', { class: 'btn hkbtn', onclick: () => fin('add') }, '➕ Принять и сохранить как дополнительный ключ (старые остаются)'))));
+  d.addEventListener('keydown', e => { if (e.key === 'Escape') fin(false); });
+  document.body.append(d);
+};

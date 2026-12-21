@@ -33,13 +33,58 @@ function loadStore() {
       st.settings.foldersMigrated = true;
       st.folders = (st.folders || []).filter(f => !(['Ноды', 'Панели'].includes(f) && !st.sessions.some(x => (x.folder || '').split('/')[0] === f) && !st.folders.some(g => g.startsWith(f + '/'))));
     }
+    if (st.master) for (const x of st.sessions || []) if (x.sec) { for (const k of SECRET_FIELDS) x[k] = ''; x.hidden = true; }
     return st;
   } catch { return defaultStore(); }
+}
+// ---------- сейф: IP, логины, пути ключей и известные ключи серверов шифруются мастер-паролем ----------
+const SECRET_FIELDS = ['host', 'user', 'url', 'keyPath'];
+const lockMode = () => ((store && store.settings.security) || {}).lockMode === 'vault' ? 'vault' : 'app';
+function serializeStore(s) {
+  if (!s.master) {
+    // без мастер-пароля всё хранится как раньше
+    return { ...s, sessions: (s.sessions || []).map(({ sec, hidden, ...x }) => x), knownHostsSec: undefined };
+  }
+  if (!masterKey) return s; // сейф закрыт — в памяти и так только зашифрованные данные
+  const sessions = (s.sessions || []).map(x => {
+    const { hidden, ...y } = x; const secret = {};
+    for (const k of SECRET_FIELDS) secret[k] = y[k] || '';
+    y.sec = enc(JSON.stringify(secret));
+    for (const k of SECRET_FIELDS) y[k] = '';
+    return y;
+  });
+  return { ...s, sessions, knownHosts: {}, knownHostsSec: enc(JSON.stringify(s.knownHosts || {})) };
+}
+// расшифровать в памяти после ввода пароля сейфа
+function hydrateVault() {
+  if (!masterKey || !store) return;
+  let plainOnDisk = false;
+  for (const x of store.sessions || []) {
+    if (x.sec) { try { Object.assign(x, JSON.parse(dec(x.sec) || '{}')); } catch { } }
+    else plainOnDisk = true;
+    delete x.hidden;
+  }
+  if (store.knownHostsSec) { try { store.knownHosts = { ...JSON.parse(dec(store.knownHostsSec) || '{}'), ...(store.knownHosts || {}) }; } catch { } }
+  else if (Object.keys(store.knownHosts || {}).length) plainOnDisk = true;
+  if (plainOnDisk) saveStore(store); // старые открытые данные сразу шифруем
+}
+// закрыть сейф: в памяти остаются только названия
+function lockVault() {
+  if (!hasMaster()) return;
+  if (masterKey) { try { saveStore(store); } catch { } }
+  for (const x of store.sessions || []) {
+    if (!x.sec) continue;
+    for (const k of SECRET_FIELDS) x[k] = '';
+    x.hidden = true;
+  }
+  if (store.knownHostsSec) store.knownHosts = {};
+  masterKey = null;
+  send('app:locked', lockMode());
 }
 function saveStore(s) {
   fs.mkdirSync(path.dirname(STORE_FILE()), { recursive: true });
   const tmp = STORE_FILE() + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(serializeStore(s), null, 2));
   fs.renameSync(tmp, STORE_FILE());
   backupStore();
 }
@@ -98,17 +143,18 @@ function dec(v, key = masterKey) {
     return osUnwrap(v);
   } catch { return ''; }
 }
-const isLocked = () => hasMaster() && !masterKey;
+const vaultLocked = () => hasMaster() && !masterKey;
+const isLocked = () => vaultLocked() && lockMode() === 'app';
 
 // В интерфейс уходят сессии без паролей
 function publicStore() {
   if (isLocked()) return { locked: true, hasMaster: true };
   return {
-    hasMaster: hasMaster(),
+    hasMaster: hasMaster(), vaultLocked: vaultLocked(), lockMode: lockMode(),
     folders: store.folders,
     settings: store.settings,
     sessions: store.sessions.map(s => {
-      const { password, passphrase, ...rest } = s;
+      const { password, passphrase, sec, ...rest } = s;
       return { ...rest, hasPassword: !!password };
     })
   };
@@ -159,7 +205,7 @@ app.whenReady().then(() => {
   createWindow();
   registerHotkey();
   if ((store.settings.misc || {}).tray) makeTray();
-  if (!isLocked()) win.webContents.once('did-finish-load', autoStartTunnels);
+  if (!vaultLocked()) win.webContents.once('did-finish-load', autoStartTunnels);
 });
 app.on('window-all-closed', () => {
   for (const c of conns.values()) try { c.client.end(); } catch { }
@@ -189,7 +235,7 @@ function makeTray() {
       ...((store.tunnels || []).length ? [{ label: 'Туннели', submenu: (store.tunnels || []).map(t => ({ label: `${tunnels.get(t.id)?.status === 'on' ? '● ' : '○ '}${t.name}`, click: () => tunnels.get(t.id)?.status === 'on' ? (stopTunnel(t.id), tunnelUpdate()) : tunnelStartImpl(t.id) })) }, { type: 'separator' }] : []),
       { label: 'Игры', submenu: [['mines', 'Сапёр'], ['2048', '2048'], ['snake', 'Змейка'], ['sudoku', 'Судоку']].map(([id, label]) => ({ label, click: () => { showWin(); send('game:open', id); } })) },
       { type: 'separator' },
-      { label: 'Заблокировать', enabled: hasMaster(), click: () => { masterKey = null; send('app:locked'); } },
+      { label: 'Заблокировать', enabled: hasMaster(), click: () => lockVault() },
       { label: 'Выход', click: () => { app.isQuitting = true; app.quit(); } }
     ]));
     rebuild(); tray.on('click', showWin); tray.on('right-click', rebuild);
@@ -207,10 +253,15 @@ function registerHotkey() {
 ipcMain.on('hotkey:update', registerHotkey);
 
 // все операции, кроме разблокировки, запрещены пока приложение заблокировано
-const OPEN = new Set(['store:get', 'master:unlock', 'hello:unlock', 'hello:status', 'app:info']);
+const OPEN = new Set(['store:get', 'master:unlock', 'hello:unlock', 'hello:status', 'app:info', 'vault:state']);
 const _handle = ipcMain.handle.bind(ipcMain);
+// эти действия требуют открытого сейфа (IP, логины, пароли)
+const NEED_VAULT = new Set(['ssh:connect', 'telnet:connect', 'rdp:open', 'vnc:open', 'session:spawn', 'fs:open', 'tunnel:start', 'tunnel:save', 'session:save',
+  'import:moba', 'import:json', 'import:putty', 'import:winscp', 'import:securecrt', 'import:sshconfig', 'import:csv', 'export:json', 'export:html', 'export:csv', 'session:exportOne',
+  'transfer:export', 'transfer:import', 'vault:list', 'vault:save', 'vault:delete', 'vault:reveal', 'vault:copy', 'vault:sessionSecret', 'knownhost:forget', 'backup:restore']);
 ipcMain.handle = (ch, fn) => _handle(ch, async (...a) => {
   if (!OPEN.has(ch) && isLocked()) throw new Error('Приложение заблокировано');
+  if (NEED_VAULT.has(ch) && vaultLocked()) throw new Error('VAULT_LOCKED');
   return fn(...a);
 });
 
@@ -220,8 +271,8 @@ const m14ctx = {
   ipcMain, send, conns, win: () => win, store: () => store, saveStore: s => saveStore(s), publicStore: () => publicStore(),
   addFolderPath: f => addFolderPath(f), sessionFromFileObj: x => sessionFromFileObj(x), enc: t => enc(t), dec: v => dec(v), uid: () => uid(),
   getSftp: id => getSftp(id), pty: () => pty(), localShells: () => localShells(), startLog: (a, b) => startLog(a, b), stopLog: a => stopLog(a), emitData: (a, b) => emitData(a, b),
-  STORE_FILE, hasMaster: () => hasMaster(), lock: () => { if (hasMaster()) { masterKey = null; send('app:locked'); } },
-  replaceStore: d => { store = { ...defaultStore(), ...d, settings: { ...defaultStore().settings, ...(d.settings || {}) } }; saveStore(store); if (hasMaster()) { masterKey = null; send('app:locked'); } },
+  STORE_FILE, hasMaster: () => hasMaster(), lock: () => lockVault(),
+  replaceStore: d => { store = { ...defaultStore(), ...d, settings: { ...defaultStore().settings, ...(d.settings || {}) } }; saveStore(store); if (hasMaster()) { for (const x of store.sessions || []) if (x.sec) { for (const k of SECRET_FIELDS) x[k] = ''; x.hidden = true; } masterKey = null; send('app:locked', lockMode()); } },
   setQuitInstaller: f => { quitInstaller = f; }
 };
 app.on('will-quit', () => { if (quitInstaller) try { spawn(quitInstaller, ['/S'], { detached: true, stdio: 'ignore' }).unref(); } catch { } });
@@ -232,6 +283,7 @@ ipcMain.handle('store:get', () => publicStore());
 
 ipcMain.handle('session:save', (_e, s) => {
   const existing = store.sessions.find(x => x.id === s.id);
+  if (existing && s.hidden) for (const k of SECRET_FIELDS) s[k] = existing[k]; // данные из закрытого сейфа не затираем
   const rec = {
     id: s.id || uid(),
     type: SESSION_TYPES.includes(s.type) ? s.type : 'ssh',
@@ -382,6 +434,32 @@ function askRenderer(type, payload) {
 ipcMain.on('ask:reply', (_e, id, val) => { const r = asks.get(id); if (r) { asks.delete(id); r(val); } });
 
 // Конфиг ssh2 по сессии (пароль/ключ/известный ключ хоста)
+const hostKeyState = new Map(); // tabId -> known | new | replaced | added
+// приветствие при подключении — как в MobaXterm
+function welcomeBanner(s, opts, jump, tabId) {
+  const W = 74, vis = t => t.replace(/\x1b\[[0-9;]*m/g, '').length;
+  const pad = t => t + ' '.repeat(Math.max(0, W - 4 - vis(t)));
+  const center = t => { const n = Math.max(0, W - 4 - vis(t)); return ' '.repeat(Math.floor(n / 2)) + t + ' '.repeat(Math.ceil(n / 2)); };
+  const B = '\x1b[38;5;67m', R = '\x1b[0m', ok = '\x1b[1;32m✔\x1b[0m', no = '\x1b[1;31m✘\x1b[0m', dim = t => `\x1b[90m${t}\x1b[0m`;
+  const who = opts.privacy ? `«${s.name || 'сервер'}»` : `${s.user || 'root'}@${s.host}${(s.port || 22) !== 22 ? ':' + s.port : ''}`;
+  const hk = { known: `${ok} ${dim('проверен')}`, new: `${ok} ${dim('новый, сохранён')}`, replaced: `${ok} ${dim('изменился — принят новый')}`, added: `${ok} ${dim('добавлен дополнительный')}` }[hostKeyState.get(tabId)] || `${ok}`;
+  const jumpS = jump ? (store.sessions.find(x => x.id === s.jumpId) || {}).name || 'шлюз' : '';
+  const rows = [
+    center(`\x1b[1;32m• APEX Term ${app.getVersion()} •\x1b[0m`),
+    center('\x1b[1;33m(SSH-клиент, файлы, туннели и мониторинг)\x1b[0m'), '',
+    `\x1b[1;37m➤\x1b[0m SSH-сессия: \x1b[1;35m${who}\x1b[0m`,
+    `   • Подключение    : ${ok} ${dim(jump ? 'через шлюз «' + jumpS + '»' : 'напрямую')}`,
+    `   • Сжатие SSH     : ${s.compress ? ok : no}`,
+    `   • Файлы (SFTP)   : ${opts.sftpBrowser !== false ? ok + ' ' + dim('панель слева') : no}`,
+    `   • Мониторинг     : ${opts.monitoring !== false ? ok + ' ' + dim('строка снизу') : no}`,
+    `   • Keepalive      : ${s.keepalive === false ? no : ok}`,
+    `   • Ключ сервера   : ${hk}`,
+    `   • Вход           : ${ok} ${dim(s.auth === 'key' ? 'по SSH-ключу' : 'по паролю')}`, '',
+    `\x1b[1;37m➤\x1b[0m Справка: \x1b[36mF1\x1b[0m · ссылки: \x1b[36mCtrl+клик\x1b[0m · объяснить команду: \x1b[36mCtrl+Shift+E\x1b[0m`
+  ];
+  const top = `${B}┌${'─'.repeat(W - 2)}┐${R}`, bot = `${B}└${'─'.repeat(W - 2)}┘${R}`;
+  return '\r\n' + [top, ...rows.map(r => `${B}│${R} ${pad(r)} ${B}│${R}`), bot].join('\r\n') + '\r\n\r\n';
+}
 function sshConfig(s, password, tabId) {
   const host = s.host, port = s.port || 22;
   const ssh = store.settings.ssh || {};
@@ -395,16 +473,23 @@ function sshConfig(s, password, tabId) {
       const id = `${host}:${port}`;
       const known = store.knownHosts[id];
       if (!known) {
-        const accept = () => { store.knownHosts[id] = f; saveStore(store); if (tabId) send('ssh:notice', tabId, `Новый ключ сервера ${host} сохранён: ${f}`); };
+        const accept = () => { store.knownHosts[id] = f; saveStore(store); if (tabId) hostKeyState.set(tabId, 'new'); };
         if (ssh.confirmNewHost && tabId) {
           askRenderer('hostkey', { host, port, fp: f }).then(ok => { if (ok) accept(); else send('ssh:notice', tabId, 'Подключение отменено: ключ сервера не подтверждён'); verify(!!ok); });
           return;
         }
         accept(); return verify(true);
       }
-      if (known === f) return verify(true);
-      if (tabId) send('ssh:notice', tabId, `ВНИМАНИЕ: ключ сервера ${host} изменился!\r\nБыл: ${known}\r\nСейчас: ${f}\r\nПодключение отменено. Если сервер переустанавливали — сбросьте ключ в настройках сессии.`);
-      return verify(false);
+      const knownList = [].concat(known);
+      if (knownList.includes(f)) { if (tabId) hostKeyState.set(tabId, 'known'); return verify(true); }
+      // ключ изменился — спросить, как MobaXterm: принять новый / отменить / сохранить как дополнительный
+      if (!tabId) return verify(false);
+      askRenderer('hostkey-changed', { host, port, old: knownList, fp: f }).then(ans => {
+        if (ans === 'replace') { store.knownHosts[id] = f; saveStore(store); hostKeyState.set(tabId, 'replaced'); }
+        else if (ans === 'add') { store.knownHosts[id] = [...knownList, f]; saveStore(store); hostKeyState.set(tabId, 'added'); }
+        else send('ssh:notice', tabId, `Подключение отменено: ключ сервера ${host} изменился и не был принят.`);
+        verify(ans === 'replace' || ans === 'add');
+      });
     }
   };
   if (ssh.agent === 'pageant' && process.platform === 'win32') cfg.agent = 'pageant';
@@ -466,6 +551,7 @@ ipcMain.handle('ssh:connect', async (_e, tabId, opts) => {
         if (store.settings.monitoring) startMonitor(tabId);
         return done({ ok: true });
       }
+      if (opts.banner !== false) emitData(tabId, welcomeBanner(s, opts, jump, tabId));
       let token = uid();
       const win0 = { term: 'xterm-256color', cols: opts.cols || 120, rows: opts.rows || 32 };
       // метка LC_APEX_TAB нужна для «Следовать за папкой терминала»; если сервер не принимает переменные — открываем shell без неё
@@ -846,14 +932,14 @@ ipcMain.handle('master:unlock', async (_e, pw) => {
   if (failCount > 2) await sleep(Math.min(30000, 1000 * 2 ** (failCount - 2))); // защита от перебора
   const key = checkMaster(pw || '');
   if (!key) { failCount++; return { ok: false, error: 'Неверный мастер-пароль', fails: failCount }; }
-  failCount = 0; masterKey = key;
+  failCount = 0; masterKey = key; hydrateVault();
   autoStartTunnels();
   return { ok: true };
 });
 ipcMain.handle('master:set', async (_e, oldPw, newPw) => {
   if (!newPw || newPw.length < 6) return { ok: false, error: 'Минимум 6 символов' };
   let oldKey = null;
-  if (hasMaster()) { oldKey = checkMaster(oldPw || ''); if (!oldKey) { await sleep(1000); return { ok: false, error: 'Текущий мастер-пароль неверный' }; } }
+  if (hasMaster()) { oldKey = checkMaster(oldPw || ''); if (!oldKey) { await sleep(1000); return { ok: false, error: 'Текущий мастер-пароль неверный' }; } if (!masterKey) { masterKey = oldKey; hydrateVault(); } }
   const { master, key } = makeMaster(newPw);
   reencryptAll(oldKey, key, master);
   masterKey = key; saveStore(store);
@@ -863,14 +949,17 @@ ipcMain.handle('master:remove', async (_e, pw) => {
   if (!hasMaster()) return { ok: true };
   const key = checkMaster(pw || '');
   if (!key) { await sleep(1000); return { ok: false, error: 'Мастер-пароль неверный' }; }
+  if (!masterKey) { masterKey = key; hydrateVault(); }
   reencryptAll(key, null, null);
   delete store.master; masterKey = null; saveStore(store);
   return { ok: true };
 });
+ipcMain.handle('vault:state', () => ({ hasMaster: hasMaster(), locked: vaultLocked(), mode: lockMode() }));
+ipcMain.handle('vault:sessionSecret', (_e, id) => { const x = store.sessions.find(v => v.id === id); return x ? { host: x.host, user: x.user, port: x.port, password: dec(x.password), keyPath: x.keyPath } : null; });
 ipcMain.handle('master:lock', () => {
   if (!hasMaster()) return { ok: false, error: 'Сначала задайте мастер-пароль в настройках' };
-  masterKey = null;
-  return { ok: true };
+  lockVault();
+  return { ok: true, mode: lockMode() };
 });
 
 function autoStartTunnels() {
@@ -1100,7 +1189,7 @@ ipcMain.handle('hello:unlock', async () => {
   try {
     const key = Buffer.from(safeStorage.decryptString(Buffer.from(store.settings.hello, 'base64')), 'base64');
     if (aesDec(key, store.master.check) !== 'apex-ok') throw new Error();
-    masterKey = key; failCount = 0; autoStartTunnels();
+    masterKey = key; failCount = 0; hydrateVault(); autoStartTunnels();
     return { ok: true };
   } catch { delete store.settings.hello; saveStore(store); return { ok: false, error: 'Ключ Windows Hello устарел — войдите паролем и включите Hello заново' }; }
 });

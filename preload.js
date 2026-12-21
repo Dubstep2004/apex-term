@@ -1,8 +1,22 @@
 const { contextBridge, ipcRenderer, webUtils, clipboard } = require('electron');
-const inv = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
+// если сейф закрыт — программа попросит пароль сейфа и повторит действие
+let vaultWait = null;
+const askVault = () => vaultWait || (vaultWait = new Promise(res => {
+  const h = e => { window.removeEventListener('apex-vault-result', h); vaultWait = null; res(!!(e && e.detail)); };
+  window.addEventListener('apex-vault-result', h);
+  window.dispatchEvent(new CustomEvent('apex-vault-needed'));
+}));
+const inv = (ch) => async (...a) => {
+  try { return await ipcRenderer.invoke(ch, ...a); }
+  catch (e) {
+    if (/VAULT_LOCKED/.test(String(e && e.message))) { if (await askVault()) return ipcRenderer.invoke(ch, ...a); throw new Error('Сейф закрыт — действие отменено'); }
+    throw e;
+  }
+};
 const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, ...a) => fn(...a));
 
 contextBridge.exposeInMainWorld('api', {
+  vaultState: inv('vault:state'), appUninstall: inv('app:uninstall'), vaultSessionSecret: inv('vault:sessionSecret'),
   srvExec: inv('srv:exec'), statusCheck: inv('status:check'), whois: inv('tool:whois'), dnsbl: inv('tool:dnsbl'), sslCheck: inv('tool:ssl'),
   iconsList: inv('icons:list'), iconsAdd: inv('icons:add'), iconsRemove: inv('icons:remove'),
   backupList: inv('backup:list'), backupNow: inv('backup:now'), backupRestore: inv('backup:restore'), backupOpen: inv('backup:open'),

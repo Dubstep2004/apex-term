@@ -558,3 +558,12 @@ body.noanim *,body.noanim *::before,body.noanim *::after{animation:none!importan
 .rnfile.main{border-color:var(--acc)}
 .rnficon{font-size:24px}
 .btn.big{padding:7px 18px;font-weight:600}
+.vaultdlg{width:460px}.vaulthead{display:flex;gap:14px;align-items:center;padding:18px 18px 6px}.vaulthead b{font-size:17px}
+.vaultico{width:48px!important;height:48px!important}
+.vaultpw{font-size:16px;padding:9px 11px!important}.vaulterr{color:#ff6b6b;font-size:12px;min-height:16px;margin-top:6px}
+.aboutun{margin-top:18px;padding-top:12px;border-top:1px solid var(--line)}
+.hkdlg{width:640px}.hktop{display:flex;gap:16px;align-items:flex-start;margin-bottom:14px}.hkwarn{font-size:44px;color:#f5c542;line-height:1}
+.hktop b{font-size:16px}.hktop p{margin:6px 0 0;line-height:1.5;color:var(--dim)}
+.hkbtn{display:block;width:100%;margin:6px 0;padding:9px!important;text-align:center}
+.hkinfo{display:block;margin:8px auto}.hkmore{background:var(--bg3);border-radius:8px;padding:10px;margin:6px 0;font-size:12px}.hkmore code{display:block;word-break:break-all;margin:2px 0 6px}
+.hknote{margin:14px 0 4px}

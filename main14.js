@@ -574,6 +574,13 @@ function init(ctx) {
     catch (e) { return { ok: false, error: friendlyErr(e) }; }
   });
 
+  ipcMain.handle('app:uninstall', () => {
+    const un = path.join(path.dirname(process.execPath), 'Uninstall APEX Term.exe');
+    if (!fs.existsSync(un)) return { ok: false, error: 'Программа удаления не найдена — удалите APEX Term через «Параметры → Приложения».' };
+    spawn(un, ['--uninstall'], { detached: true, stdio: 'ignore' }).unref();
+    return { ok: true };
+  });
+
   // ---------- новые типы сессий ----------
   ipcMain.handle('wsl:list', () => wslList());
   ipcMain.handle('serial:list', async () => { try { const { SerialPort } = require('serialport'); return (await SerialPort.list()).map(p => ({ path: p.path, name: [p.manufacturer, p.friendlyName].filter(Boolean).join(' ') })); } catch (e) { return []; } });

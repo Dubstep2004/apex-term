@@ -1,6 +1,16 @@
 // Английский язык интерфейса. Русский — основной: строки переводятся «на лету» по словарю.
 (function () {
   const D = {
+    'Сейф закрыт': 'Vault is locked', '🔓 Открыть сейф': '🔓 Unlock vault', 'Отмена': 'Cancel', '🔒 Закрыть сейф': '🔒 Lock vault',
+    '🔑 Записи': '🔑 Entries', '🗑 Удалить APEX Term…': '🗑 Uninstall APEX Term…', 'Подробнее…': 'More info…',
+    'Внимание: ключ сервера изменился': 'Warning: the server host key has changed',
+    '✔ Принять новый ключ и подключиться': '✔ Accept the new host key and connect',
+    '✖ Отказаться и прервать подключение': '✖ Refuse the new host key and abort',
+    '➕ Принять и сохранить как дополнительный ключ (старые остаются)': '➕ Accept and save as additional host key (keep the existing ones)',
+    '🔒 Пароль сейфа (мастер-пароль)': '🔒 Vault password (master password)',
+    'Только для сейфа — программа открывается без пароля': 'Vault only — the app opens without a password',
+    'При запуске программы (и для сейфа)': 'At app startup (and for the vault)',
+    'Приветствие APEX Term при подключении (рамка с информацией, как в MobaXterm)': 'APEX Term welcome box on connect (like MobaXterm)',
     'Терминал': 'Terminal', 'Сессии': 'Sessions', 'Вид': 'View', 'Туннели': 'Tunnels', 'Инструменты': 'Tools', 'Справка': 'Help',
     'Сессия': 'Session', 'Серверы': 'Servers', 'Сплит': 'Split', 'МультиВвод': 'MultiExec', 'Команды': 'Macros', 'Игры': 'Games', 'Экран': 'Fullscreen',
     'Блокировка': 'Lock', 'Настройки': 'Settings', 'Импорт': 'Import', 'Выход': 'Exit',
