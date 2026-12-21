@@ -1,6 +1,6 @@
 {
   "name": "apex-term",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "SSH/SFTP клиент",
   "main": "main.js",
   "scripts": {
@@ -11,8 +11,11 @@
   },
   "author": "APEX",
   "dependencies": {
+    "@lydell/node-pty": "^1.2.0-beta.19",
     "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-search": "^0.16.0",
     "@xterm/xterm": "^6.0.0",
+    "codemirror": "^5.65.21",
     "iconv-lite": "^0.7.3",
     "ssh2": "^2.0.0"
   },
@@ -72,7 +75,10 @@
       "deleteAppDataOnUninstall": false,
       "artifactName": "APEX-Term-Setup-${version}.exe",
       "uninstallDisplayName": "APEX Term ${version}"
-    }
+    },
+    "asarUnpack": [
+      "node_modules/@lydell/**"
+    ]
   },
   "repository": {
     "type": "git",

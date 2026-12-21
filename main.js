@@ -1,5 +1,6 @@
 // APEX Term — главный процесс
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, Menu, shell, Tray, nativeImage, globalShortcut } = require('electron');
+const os = require('os');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -15,7 +16,7 @@ const conns = new Map(); // tabId -> { client, stream, sftp, monitorTimer, info 
 // ---------- хранилище ----------
 function defaultStore() {
   return {
-    folders: ['Ноды', 'Панели'],
+    folders: [],
     sessions: [],
     knownHosts: {},
     settings: { fontSize: 14, monitoring: true, copyOnSelect: true, rightClickPaste: true }
@@ -25,7 +26,13 @@ function loadStore() {
   try {
     const s = JSON.parse(fs.readFileSync(STORE_FILE(), 'utf8'));
     const d = defaultStore();
-    return { ...d, ...s, settings: { ...d.settings, ...(s.settings || {}) } };
+    const st = { ...d, ...s, settings: { ...d.settings, ...(s.settings || {}) } };
+    // 1.2.0: раньше у всех создавались папки «Ноды» и «Панели» — убираем пустые
+    if (!st.settings.foldersMigrated) {
+      st.settings.foldersMigrated = true;
+      st.folders = (st.folders || []).filter(f => !(['Ноды', 'Панели'].includes(f) && !st.sessions.some(x => (x.folder || '').split('/')[0] === f) && !st.folders.some(g => g.startsWith(f + '/'))));
+    }
+    return st;
   } catch { return defaultStore(); }
 }
 function saveStore(s) {
@@ -33,6 +40,21 @@ function saveStore(s) {
   const tmp = STORE_FILE() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
   fs.renameSync(tmp, STORE_FILE());
+  backupStore();
+}
+// автоматическая резервная копия настроек (раз в день, хранится 10 последних)
+function backupStore() {
+  try {
+    if (store && store.settings && store.settings.autoBackup === false) return;
+    const dir = path.join(app.getPath('userData'), 'backups');
+    const name = `sessions-${new Date().toISOString().slice(0, 10)}.json`;
+    const file = path.join(dir, name);
+    if (fs.existsSync(file)) return;
+    fs.mkdirSync(dir, { recursive: true });
+    fs.copyFileSync(STORE_FILE(), file);
+    const all = fs.readdirSync(dir).filter(n => /^sessions-.*\.json$/.test(n)).sort();
+    for (const n of all.slice(0, Math.max(0, all.length - 10))) fs.unlinkSync(path.join(dir, n));
+  } catch { }
 }
 let store;
 
@@ -109,6 +131,10 @@ function createWindow() {
   });
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.on('minimize', () => send('win:minimize'));
+  win.on('close', e => {
+    if (!app.isQuitting && store && (store.settings.misc || {}).closeToTray) { e.preventDefault(); win.hide(); makeTray(); }
+  });
+  win.webContents.on('did-finish-load', applyWindowPrefs);
 }
 
 app.on('web-contents-created', (_e, wc) => {
@@ -120,18 +146,64 @@ app.on('certificate-error', (e, wc, _url, _err, _cert, cb) => {
   if (wc.getType() === 'webview') { e.preventDefault(); cb(true); } else cb(false);
 });
 
+// одна копия программы (можно разрешить несколько в настройках)
+const allowMulti = (() => { try { return !!((JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'sessions.json'), 'utf8')).settings || {}).misc || {}).multiInstance; } catch { return false; } })();
+if (!allowMulti && !app.requestSingleInstanceLock()) app.exit(0);
+app.on('second-instance', () => { if (win) { win.show(); if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('before-quit', () => { app.isQuitting = true; });
+
 app.whenReady().then(() => {
   store = loadStore();
   createWindow();
+  registerHotkey();
+  if ((store.settings.misc || {}).tray) makeTray();
   if (!isLocked()) win.webContents.once('did-finish-load', autoStartTunnels);
 });
 app.on('window-all-closed', () => {
   for (const c of conns.values()) try { c.client.end(); } catch { }
   app.quit();
 });
+app.on('will-quit', () => { try { globalShortcut.unregisterAll(); } catch { } });
+
+function applyWindowPrefs() {
+  if (!win || win.isDestroyed()) return;
+  const d = store.settings.display || {};
+  try { win.webContents.setZoomFactor(d.zoom || 1); } catch { }
+  try { win.setOpacity(1 - (d.transparency || 0) / 100); } catch { }
+}
+ipcMain.on('win:prefs', applyWindowPrefs);
+
+// ---------- трей ----------
+let tray = null;
+function showWin() { if (!win) return; win.show(); if (win.isMinimized()) win.restore(); win.focus(); }
+function makeTray() {
+  if (tray) return;
+  try {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 16, height: 16 }));
+    tray.setToolTip('APEX Term');
+    const rebuild = () => tray && tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Открыть APEX Term', click: showWin },
+      { type: 'separator' },
+      ...((store.tunnels || []).length ? [{ label: 'Туннели', submenu: (store.tunnels || []).map(t => ({ label: `${tunnels.get(t.id)?.status === 'on' ? '● ' : '○ '}${t.name}`, click: () => tunnels.get(t.id)?.status === 'on' ? (stopTunnel(t.id), tunnelUpdate()) : tunnelStartImpl(t.id) })) }, { type: 'separator' }] : []),
+      { label: 'Заблокировать', enabled: hasMaster(), click: () => { masterKey = null; send('app:locked'); } },
+      { label: 'Выход', click: () => { app.isQuitting = true; app.quit(); } }
+    ]));
+    rebuild(); tray.on('click', showWin); tray.on('right-click', rebuild);
+  } catch { tray = null; }
+}
+ipcMain.on('tray:set', (_e, on) => { if (on) makeTray(); else if (tray && !(store.settings.misc || {}).closeToTray) { tray.destroy(); tray = null; } });
+
+// ---------- глобальная горячая клавиша Ctrl+Alt+M: показать / спрятать окно ----------
+function registerHotkey() {
+  try { globalShortcut.unregisterAll(); } catch { }
+  const m = store.settings.misc || {};
+  if (m.hotkey === false) return;
+  try { globalShortcut.register('Control+Alt+M', () => { if (!win) return; if (win.isVisible() && win.isFocused()) win.hide(); else { showWin(); send('popup:show'); } }); } catch { }
+}
+ipcMain.on('hotkey:update', registerHotkey);
 
 // все операции, кроме разблокировки, запрещены пока приложение заблокировано
-const OPEN = new Set(['store:get', 'master:unlock']);
+const OPEN = new Set(['store:get', 'master:unlock', 'hello:unlock', 'hello:status', 'app:info']);
 const _handle = ipcMain.handle.bind(ipcMain);
 ipcMain.handle = (ch, fn) => _handle(ch, async (...a) => {
   if (!OPEN.has(ch) && isLocked()) throw new Error('Приложение заблокировано');
@@ -159,6 +231,7 @@ ipcMain.handle('session:save', (_e, s) => {
     color: s.color || '',
     note: s.note || '',
     startCmd: s.startCmd || '',
+    fav: s.fav !== undefined ? !!s.fav : !!(existing && existing.fav),
     keepalive: s.keepalive !== false,
     compress: !!s.compress,
     jumpId: s.jumpId || '',
@@ -280,24 +353,42 @@ ipcMain.handle('export:json', async () => {
 // ---------- SSH ----------
 function fp(key) { return 'SHA256:' + crypto.createHash('sha256').update(key).digest('base64').replace(/=+$/, ''); }
 
+// Запрос подтверждения у пользователя (окно в интерфейсе)
+const asks = new Map();
+function askRenderer(type, payload) {
+  return new Promise(res => { const id = uid(); asks.set(id, res); send('ask', id, type, payload); setTimeout(() => { if (asks.has(id)) { asks.delete(id); res(false); } }, 120000); });
+}
+ipcMain.on('ask:reply', (_e, id, val) => { const r = asks.get(id); if (r) { asks.delete(id); r(val); } });
+
 // Конфиг ssh2 по сессии (пароль/ключ/известный ключ хоста)
 function sshConfig(s, password, tabId) {
   const host = s.host, port = s.port || 22;
+  const ssh = store.settings.ssh || {};
   const cfg = {
     host, port, username: s.user || 'root',
     readyTimeout: 20000, tryKeyboard: true,
     keepaliveInterval: s.keepalive === false ? 0 : 15000, keepaliveCountMax: 4,
     compress: !!s.compress,
-    hostVerifier: (key) => {
+    hostVerifier: (key, verify) => {
       const f = fp(key);
       const id = `${host}:${port}`;
       const known = store.knownHosts[id];
-      if (!known) { store.knownHosts[id] = f; saveStore(store); if (tabId) send('ssh:notice', tabId, `Новый ключ сервера ${host} сохранён: ${f}`); return true; }
-      if (known === f) return true;
+      if (!known) {
+        const accept = () => { store.knownHosts[id] = f; saveStore(store); if (tabId) send('ssh:notice', tabId, `Новый ключ сервера ${host} сохранён: ${f}`); };
+        if (ssh.confirmNewHost && tabId) {
+          askRenderer('hostkey', { host, port, fp: f }).then(ok => { if (ok) accept(); else send('ssh:notice', tabId, 'Подключение отменено: ключ сервера не подтверждён'); verify(!!ok); });
+          return;
+        }
+        accept(); return verify(true);
+      }
+      if (known === f) return verify(true);
       if (tabId) send('ssh:notice', tabId, `ВНИМАНИЕ: ключ сервера ${host} изменился!\r\nБыл: ${known}\r\nСейчас: ${f}\r\nПодключение отменено. Если сервер переустанавливали — сбросьте ключ в настройках сессии.`);
-      return false;
+      return verify(false);
     }
   };
+  if (ssh.agent === 'pageant' && process.platform === 'win32') cfg.agent = 'pageant';
+  else if (ssh.agent === 'openssh') cfg.agent = process.platform === 'win32' ? '\\\\.\\pipe\\openssh-ssh-agent' : process.env.SSH_AUTH_SOCK;
+  if (cfg.agent && !(s.auth === 'key' && s.keyPath) && !password) { cfg.tryKeyboard = false; return cfg; }
   if (s.auth === 'key' && s.keyPath) {
     cfg.privateKey = fs.readFileSync(s.keyPath);
     const pp = dec(s.passphrase); if (pp) cfg.passphrase = pp;
@@ -347,17 +438,24 @@ ipcMain.handle('ssh:connect', async (_e, tabId, opts) => {
     let settled = false;
     const done = r => { if (!settled) { settled = true; resolve(r); } };
     client.on('keyboard-interactive', (_n, _i, _l, prompts, finish) => finish(prompts.map(() => password || '')));
+    client.on('banner', msg => { if ((store.settings.ssh || {}).showBanner !== false) emitData(tabId, msg.replace(/\r?\n/g, '\r\n')); });
     client.on('ready', () => {
       if (opts.noShell) {
         conns.set(tabId, { client, jump, stream: { write() { }, setWindow() { } }, sftp: null, monitorTimer: null });
         if (store.settings.monitoring) startMonitor(tabId);
         return done({ ok: true });
       }
-      client.shell({ term: 'xterm-256color', cols: opts.cols || 120, rows: opts.rows || 32 }, (err, stream) => {
+      let token = uid();
+      const win0 = { term: 'xterm-256color', cols: opts.cols || 120, rows: opts.rows || 32 };
+      // метка LC_APEX_TAB нужна для «Следовать за папкой терминала»; если сервер не принимает переменные — открываем shell без неё
+      const openShell = (withEnv, cb) => withEnv ? client.shell(win0, { env: { LC_APEX_TAB: token } }, (err, st) => err && /environment/i.test(err.message) ? openShell(false, cb) : cb(err, st)) : (token = null, client.shell(win0, cb));
+      openShell(true, (err, stream) => {
         if (err) { client.end(); return done({ ok: false, error: err.message }); }
-        conns.set(tabId, { client, jump, stream, sftp: null, monitorTimer: null });
-        stream.on('data', d => send('ssh:data', tabId, d.toString('utf8')));
-        stream.stderr.on('data', d => send('ssh:data', tabId, d.toString('utf8')));
+        conns.set(tabId, { client, jump, stream, sftp: null, monitorTimer: null, token });
+        startLog(tabId, opts.logName || s.name || s.host);
+        const dec8 = new (require('util').TextDecoder)('utf-8');
+        stream.on('data', d => emitData(tabId, dec8.decode(d, { stream: true })));
+        stream.stderr.on('data', d => emitData(tabId, d.toString('utf8')));
         stream.on('close', () => { client.end(); });
         if (s.startCmd) setTimeout(() => stream.write(s.startCmd.replace(/\r?\n/g, '\r') + '\r'), 400);
         if (store.settings.monitoring) startMonitor(tabId);
@@ -373,7 +471,7 @@ ipcMain.handle('ssh:connect', async (_e, tabId, opts) => {
     client.on('close', () => {
       if (jump) try { jump.end(); } catch { }
       const c = conns.get(tabId);
-      if (c && c.client === client) { stopMonitor(tabId); conns.delete(tabId); send('ssh:closed', tabId); }
+      if (c && c.client === client) { stopMonitor(tabId); stopLog(tabId); conns.delete(tabId); send('ssh:closed', tabId); }
       done({ ok: false, error: 'Соединение закрыто' });
     });
     try { client.connect(cfg); } catch (e) { done({ ok: false, error: e.message }); }
@@ -407,7 +505,7 @@ ipcMain.handle('telnet:connect', (_e, tabId, opts) => new Promise(resolve => {
       if (cmd === DO) { if (opt === 31) { naws = true; sock.write(Buffer.from([IAC, WILL, 31])); sendNaws(); } else if (opt === 24) sock.write(Buffer.from([IAC, WILL, 24])); else sock.write(Buffer.from([IAC, WONT, opt])); }
       else if (cmd === WILL) sock.write(Buffer.from([IAC, (opt === 1 || opt === 3) ? DO : DONT, opt]));
     }
-    if (out.length) send('ssh:data', tabId, Buffer.from(out).toString('utf8'));
+    if (out.length) emitData(tabId, Buffer.from(out).toString('utf8'));
   });
   sock.on('error', e => { if (!settled) { settled = true; resolve({ ok: false, error: e.message }); } else send('ssh:data', tabId, `\r\n\x1b[31m${e.message}\x1b[0m\r\n`); });
   sock.on('close', () => { if (conns.get(tabId) === conn) { conns.delete(tabId); send('ssh:closed', tabId); } });
@@ -485,12 +583,57 @@ ipcMain.on('ssh:write', (_e, tabId, data) => { if (isLocked()) return;
   _write(tabId, data); });
 function _write(tabId, data) { const c = conns.get(tabId); if (c) c.stream.write(data); }
 ipcMain.on('ssh:resize', (_e, tabId, cols, rows) => { const c = conns.get(tabId); if (c) try { c.stream.setWindow(rows, cols, 0, 0); } catch { } });
-ipcMain.on('ssh:close', (_e, tabId) => { const c = conns.get(tabId); if (c) { stopMonitor(tabId); try { c.client.end(); } catch { } try { c.jump && c.jump.end(); } catch { } conns.delete(tabId); } });
+ipcMain.on('ssh:close', (_e, tabId) => { const c = conns.get(tabId); if (c) { stopMonitor(tabId); stopLog(tabId); try { c.client.end(); } catch { } try { c.jump && c.jump.end(); } catch { } conns.delete(tabId); } });
+
+// ---------- вывод терминала и запись в лог ----------
+const logs = new Map(); // tabId -> { stream, raw }
+function emitData(tabId, str) {
+  send('ssh:data', tabId, str);
+  const l = logs.get(tabId);
+  if (l) try { l.stream.write(l.raw ? str : str.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[()][A-Z0-9]|\x1b[=>]|\r(?!\n)/g, '')); } catch { }
+}
+function startLog(tabId, name) {
+  const t = store.settings.term || {};
+  if (!t.log) return;
+  const logDir = t.logDir || path.join(app.getPath('documents'), 'APEX Term', 'logs');
+  try {
+    fs.mkdirSync(logDir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
+    const safe = String(name || 'session').replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(0, 60);
+    const file = path.join(logDir, (t.logName || '{session}_{date}').replace('{session}', safe).replace('{date}', stamp) + '.log');
+    logs.set(tabId, { stream: fs.createWriteStream(file, { flags: 'a' }), raw: t.logType === 'raw' });
+  } catch { }
+}
+function stopLog(tabId) { const l = logs.get(tabId); if (l) { try { l.stream.end(); } catch { } logs.delete(tabId); } }
+
+// ---------- текущая папка терминала (для «Следовать за папкой терминала») ----------
+ipcMain.handle('ssh:cwd', (_e, tabId) => new Promise(res => {
+  const c = conns.get(tabId);
+  if (!c || !c.client || c.telnet || c.local) return res(null);
+  // точно — по метке окружения; запасной способ — самый свежий интерактивный shell этого пользователя
+  const cmd = c.token
+    ? `for p in /proc/[0-9]*; do grep -qz '^LC_APEX_TAB=${c.token}$' $p/environ 2>/dev/null || continue; case "$(cat $p/comm 2>/dev/null)" in bash|zsh|sh|dash|ash|fish|ksh) echo "\${p#/proc/} $(readlink $p/cwd)";; esac; done | sort -n | tail -1`
+    : `p=$(ps -u $(id -u) -o pid=,tty=,comm= --sort=start_time 2>/dev/null | awk '$2!="?" && $3~/^-?(bash|zsh|sh|dash|ash|fish|ksh)$/{p=$1} END{print p}'); [ -n "$p" ] && echo "$p $(readlink /proc/$p/cwd)"`;
+  c.client.exec(cmd, (err, st) => {
+    if (err) return res(null);
+    let out = ''; st.on('data', d => out += d); st.stderr.on('data', () => { });
+    st.on('close', () => { const m = out.trim().match(/^\d+ (.+)$/); res(m ? m[1] : null); });
+  });
+}));
 
 // ---------- мониторинг ----------
-const MON_CMD = `cat /proc/loadavg; nproc; free -b | awk '/^Mem:/{print $2" "$7}'; df -B1 / | awk 'NR==2{print $2" "$3}'; cat /proc/uptime; who | wc -l; awk '/^cpu /{print $2+$3+$4+$6+$7+$8" "$5}' /proc/stat; awk 'NR>2 && $1!="lo:"{r+=$2;t+=$10} END{print r" "t}' /proc/net/dev; hostname -f 2>/dev/null || hostname`;
+const MON_CMD = [
+  "echo @H; hostname -f 2>/dev/null || hostname", "echo @V; cat /proc/version", "echo @L; cat /proc/loadavg; nproc",
+  "echo @C; head -1 /proc/stat", "echo @M; grep -E '^(MemTotal|MemFree|MemAvailable|Buffers|Cached):' /proc/meminfo",
+  "echo @N; cat /proc/net/dev", "echo @U; cat /proc/uptime", "echo @W; who", "echo @D; df -h 2>/dev/null", "echo @R; df -B1 / | tail -1"
+].join('; ');
+function parseMon(out) {
+  const sec = {}; let cur = null;
+  for (const line of out.split('\n')) { const m = line.match(/^@([A-Z])$/); if (m) { cur = m[1]; sec[cur] = []; } else if (cur) sec[cur].push(line); }
+  return sec;
+}
 function startMonitor(tabId) {
-  const c = conns.get(tabId); if (!c || c.telnet || c.monitorTimer) return;
+  const c = conns.get(tabId); if (!c || c.telnet || c.local || c.monitorTimer) return;
   let prevCpu = null, prevNet = null;
   const tick = () => {
     const cc = conns.get(tabId); if (!cc) return;
@@ -498,27 +641,42 @@ function startMonitor(tabId) {
       if (err) return;
       let out = '';
       st.on('data', d => out += d);
-      st.on('close', () => {
-        const L = out.trim().split('\n');
-        if (L.length < 9) return;
-        const load = L[0].split(' ')[0];
-        const cores = parseInt(L[1], 10) || 1;
-        const [memT, memA] = L[2].split(' ').map(Number);
-        const [diskT, diskU] = L[3].split(' ').map(Number);
-        const up = parseFloat(L[4]);
-        const users = parseInt(L[5], 10);
-        const [busy, idle] = L[6].split(' ').map(Number);
-        let cpu = null;
-        if (prevCpu) { const db = busy - prevCpu[0], di = idle - prevCpu[1]; if (db + di > 0) cpu = Math.round(100 * db / (db + di)); }
-        prevCpu = [busy, idle];
-        const [rx, tx] = L[7].split(' ').map(Number);
-        const now = Date.now();
-        let down = null, upl = null;
-        if (prevNet) { const dt = (now - prevNet[2]) / 1000; down = (rx - prevNet[0]) * 8 / dt / 1e6; upl = (tx - prevNet[1]) * 8 / dt / 1e6; }
-        prevNet = [rx, tx, now];
-        send('mon:data', tabId, { load, cores, memT, memU: memT - memA, diskT, diskU, up, users, cpu, down, upl, hostname: L[8].trim() });
-      });
       st.stderr.on('data', () => { });
+      st.on('close', () => {
+        try {
+          const S = parseMon(out);
+          const [load] = (S.L[0] || '0').split(' ');
+          const cores = parseInt(S.L[1], 10) || 1;
+          const mem = {}; for (const l of S.M || []) { const m = l.match(/^(\w+):\s+(\d+)/); if (m) mem[m[1]] = +m[2] * 1024; }
+          const cpuF = (S.C[0] || '').trim().split(/\s+/).slice(1).map(Number);
+          const idle = (cpuF[3] || 0) + (cpuF[4] || 0), total = cpuF.reduce((a, b) => a + (b || 0), 0);
+          let cpu = null;
+          if (prevCpu) { const dt = total - prevCpu[0], di = idle - prevCpu[1]; if (dt > 0) cpu = Math.max(0, Math.round(100 * (dt - di) / dt)); }
+          prevCpu = [total, idle];
+          const ifaces = [];
+          let rx = 0, tx = 0;
+          for (const l of (S.N || []).slice(2)) {
+            const m = l.trim().match(/^([^:]+):\s*(.*)$/); if (!m) continue;
+            const v = m[2].trim().split(/\s+/).map(Number);
+            const it = { name: m[1], rx: v[0], rxErr: v[2], rxDrop: v[3], tx: v[8], txErr: v[10], txDrop: v[11] };
+            ifaces.push(it);
+            if (it.name !== 'lo') { rx += it.rx; tx += it.tx; }
+          }
+          const now = Date.now();
+          let down = null, upl = null;
+          if (prevNet) { const dt = (now - prevNet[2]) / 1000; down = Math.max(0, (rx - prevNet[0]) * 8 / dt / 1e6); upl = Math.max(0, (tx - prevNet[1]) * 8 / dt / 1e6); }
+          prevNet = [rx, tx, now];
+          const r = (S.R[0] || '').trim().split(/\s+/);
+          const memT = mem.MemTotal || 0, memA = mem.MemAvailable != null ? mem.MemAvailable : (mem.MemFree || 0) + (mem.Cached || 0) + (mem.Buffers || 0);
+          send('mon:data', tabId, {
+            hostname: (S.H[0] || '').trim(), version: (S.V[0] || '').trim(), load, cores, cpu,
+            memT, memU: memT - memA, memA, memCached: mem.Cached || 0, memBuffers: mem.Buffers || 0,
+            diskT: +r[1] || 0, diskU: +r[2] || 0, up: parseFloat(S.U[0]) || 0,
+            who: (S.W || []).filter(Boolean).join('\n'), users: (S.W || []).filter(Boolean).length,
+            df: (S.D || []).filter(Boolean).join('\n'), ifaces, down, upl
+          });
+        } catch { }
+      });
     });
   };
   tick();
@@ -568,6 +726,7 @@ ipcMain.handle('sftp:download', async (_e, tabId, remote) => {
     await p(cb => sftp.fastGet(remote, r.filePath, {
       step: (t, _c, total) => send('sftp:progress', { name: path.posix.basename(remote), done: t, total })
     }, cb));
+    if ((store.settings.ssh || {}).preserveDates) try { const a = await p(cb => sftp.stat(remote, cb)); fs.utimesSync(r.filePath, a.atime, a.mtime); } catch { }
     return { ok: true, local: r.filePath };
   } catch (e) { return { ok: false, error: e.message }; }
 });
@@ -587,6 +746,7 @@ ipcMain.handle('sftp:upload', async (_e, tabId, dir, localPaths) => {
       await p(cb => sftp.fastPut(f, dest, {
         step: (t, _c, total) => send('sftp:progress', { name: path.basename(f), done: t, total })
       }, cb));
+      if ((store.settings.ssh || {}).preserveDates) try { const st = fs.statSync(f); await p(cb => sftp.utimes(dest, st.atime, st.mtime, cb)); } catch { }
     }
     return { ok: true };
   } catch (e) { return { ok: false, error: e.message }; }
@@ -753,3 +913,327 @@ ipcMain.handle('update:install', async (_e, url, version) => {
   } catch (e) { return { ok: false, error: e.message }; }
   finally { updDownloading = false; }
 });
+
+// ---------- локальный терминал (PowerShell / CMD / WSL / Git Bash) ----------
+let ptyLib = null;
+function pty() { if (!ptyLib) ptyLib = require('@lydell/node-pty'); return ptyLib; }
+function localShells() {
+  const list = [];
+  if (process.platform === 'win32') {
+    const sys = process.env.SystemRoot || 'C:\\Windows';
+    const ps7 = ['C:\\Program Files\\PowerShell\\7\\pwsh.exe'].find(p => fs.existsSync(p));
+    if (ps7) list.push({ id: 'pwsh', name: 'PowerShell 7', file: ps7, args: ['-NoLogo'] });
+    list.push({ id: 'powershell', name: 'Windows PowerShell', file: path.join(sys, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), args: ['-NoLogo'] });
+    list.push({ id: 'cmd', name: 'Командная строка (CMD)', file: path.join(sys, 'System32', 'cmd.exe'), args: [] });
+    if (fs.existsSync(path.join(sys, 'System32', 'wsl.exe'))) list.push({ id: 'wsl', name: 'WSL (Linux)', file: path.join(sys, 'System32', 'wsl.exe'), args: ['~'] });
+    const git = ['C:\\Program Files\\Git\\bin\\bash.exe', 'C:\\Program Files (x86)\\Git\\bin\\bash.exe', path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'Git', 'bin', 'bash.exe')].find(p => fs.existsSync(p));
+    if (git) list.push({ id: 'gitbash', name: 'Git Bash', file: git, args: ['--login', '-i'] });
+  } else {
+    const sh = process.env.SHELL || '/bin/bash';
+    list.push({ id: 'shell', name: path.basename(sh), file: sh, args: ['-l'] });
+  }
+  return list;
+}
+ipcMain.handle('local:shells', () => localShells().map(({ id, name }) => ({ id, name })));
+ipcMain.handle('local:spawn', (_e, tabId, opts) => {
+  try {
+    const shells = localShells();
+    const sh = shells.find(x => x.id === opts.shell) || shells.find(x => x.id === (store.settings.term || {}).localShell) || shells[0];
+    const t = store.settings.term || {};
+    const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' };
+    if (t.usePath === false && process.platform === 'win32') env.PATH = [path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), process.env.SystemRoot].join(';');
+    const cwd = t.homeDir && fs.existsSync(t.homeDir) ? t.homeDir : os.homedir();
+    const p = pty().spawn(sh.file, sh.args, { name: 'xterm-256color', cols: opts.cols || 120, rows: opts.rows || 32, cwd, env, useConpty: true });
+    const conn = { client: { end: () => { try { p.kill(); } catch { } } }, stream: { write: d => p.write(d), setWindow: (r, c) => { try { p.resize(c, r); } catch { } } }, local: true };
+    conns.set(tabId, conn);
+    startLog(tabId, sh.name);
+    p.onData(d => emitData(tabId, d));
+    p.onExit(() => { if (conns.get(tabId) === conn) { conns.delete(tabId); stopLog(tabId); send('ssh:closed', tabId); } });
+    return { ok: true, name: sh.name };
+  } catch (e) { return { ok: false, error: 'Не удалось запустить локальный терминал: ' + e.message }; }
+});
+
+// ---------- установить ключ на сервер и входить без пароля ----------
+ipcMain.handle('ssh:installKey', async (_e, tabId, sessionId) => {
+  const c = conns.get(tabId);
+  const s = store.sessions.find(x => x.id === sessionId);
+  if (!c || !c.client || c.telnet || c.local) return { ok: false, error: 'Откройте SSH-вкладку этого сервера' };
+  if (!s) return { ok: false, error: 'Это быстрое подключение — сначала сохраните сессию' };
+  try {
+    const { utils } = require('ssh2');
+    const k = utils.generateKeyPairSync('ed25519', { comment: `apex-term@${os.hostname().replace(/[^\w.-]/g, '') || 'pc'}` });
+    const dir = path.join(app.getPath('userData'), 'keys');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, `${s.id}_ed25519`);
+    const pub = k.public.trim();
+    if (!/^ssh-ed25519 [A-Za-z0-9+/=]+ [\w@.\-]+$/.test(pub)) throw new Error('Неверный формат ключа');
+    const cmd = `umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && (grep -qxF '${pub}' ~/.ssh/authorized_keys || echo '${pub}' >> ~/.ssh/authorized_keys) && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys && echo APEX_OK`;
+    const out = await new Promise((res, rej) => c.client.exec(cmd, (err, st) => { if (err) return rej(err); let o = ''; st.on('data', d => o += d); st.stderr.on('data', d => o += d); st.on('close', () => res(o)); }));
+    if (!/APEX_OK/.test(out)) throw new Error(out.trim() || 'сервер не принял ключ');
+    fs.writeFileSync(file, k.private, { mode: 0o600 });
+    fs.writeFileSync(file + '.pub', pub + '\n');
+    s.auth = 'key'; s.keyPath = file; saveStore(store);
+    return { ok: true, keyPath: file, store: publicStore() };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+
+// ---------- перенос на другой ПК: один зашифрованный файл ----------
+ipcMain.handle('transfer:export', async (_e, password) => {
+  if (!password || password.length < 6) return { ok: false, error: 'Пароль файла — минимум 6 символов' };
+  const r = await dialog.showSaveDialog(win, { title: 'Сохранить файл переноса', defaultPath: `APEX-Term-${new Date().toISOString().slice(0, 10)}.apexterm`, filters: [{ name: 'APEX Term', extensions: ['apexterm'] }] });
+  if (r.canceled) return { ok: false, canceled: true };
+  const data = {
+    app: 'APEX Term', version: app.getVersion(), folders: store.folders, tunnels: store.tunnels || [], knownHosts: store.knownHosts,
+    settings: store.settings,
+    sessions: store.sessions.map(x => {
+      let key = ''; try { if (x.auth === 'key' && x.keyPath && fs.existsSync(x.keyPath)) key = fs.readFileSync(x.keyPath, 'utf8'); } catch { }
+      return { ...x, password: dec(x.password), passphrase: dec(x.passphrase), keyData: key };
+    })
+  };
+  const salt = crypto.randomBytes(16).toString('base64');
+  const body = aesEnc(kdf(password, salt), JSON.stringify(data));
+  fs.writeFileSync(r.filePath, JSON.stringify({ format: 'apexterm-transfer', v: 1, salt, data: body }));
+  return { ok: true, path: r.filePath, count: data.sessions.length };
+});
+ipcMain.handle('transfer:import', async (_e, password, mode) => {
+  const r = await dialog.showOpenDialog(win, { title: 'Открыть файл переноса', filters: [{ name: 'APEX Term', extensions: ['apexterm'] }], properties: ['openFile'] });
+  if (r.canceled) return { ok: false, canceled: true };
+  let data;
+  try {
+    const f = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
+    if (f.format !== 'apexterm-transfer') throw new Error();
+    data = JSON.parse(aesDec(kdf(password || '', f.salt), f.data));
+  } catch { await sleep(800); return { ok: false, error: 'Неверный пароль или повреждённый файл' }; }
+  const keyDir = path.join(app.getPath('userData'), 'keys'); fs.mkdirSync(keyDir, { recursive: true });
+  if (mode === 'replace') { store.sessions = []; store.folders = []; store.tunnels = []; }
+  let added = 0;
+  for (const x of data.sessions || []) {
+    if (store.sessions.some(y => y.id === x.id)) continue;
+    const { keyData, ...rest } = x;
+    if (keyData) { const kf = path.join(keyDir, `${x.id}_imported`); fs.writeFileSync(kf, keyData, { mode: 0o600 }); rest.keyPath = kf; }
+    rest.password = enc(x.password || ''); rest.passphrase = enc(x.passphrase || '');
+    store.sessions.push(rest); added++;
+  }
+  for (const f of data.folders || []) addFolderPath(f);
+  for (const t of data.tunnels || []) if (!(store.tunnels || []).some(y => y.id === t.id)) (store.tunnels = store.tunnels || []).push(t);
+  store.knownHosts = { ...(data.knownHosts || {}), ...store.knownHosts };
+  if (mode === 'replace' && data.settings) { const { lastSeenVersion, foldersMigrated, hello } = store.settings; store.settings = { ...data.settings, lastSeenVersion, foldersMigrated, hello }; }
+  saveStore(store);
+  return { ok: true, added, store: publicStore() };
+});
+
+// ---------- Windows Hello (PIN, отпечаток, лицо) ----------
+function helloVerify(message) {
+  return new Promise(res => {
+    if (process.platform !== 'win32') return res({ ok: false, error: 'Windows Hello есть только в Windows' });
+    const ps = `
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
+function Await($op, $t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }
+[Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime] | Out-Null
+$a = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::CheckAvailabilityAsync()) ([Windows.Security.Credentials.UI.UserConsentVerifierAvailability])
+if ($a -ne 'Available') { Write-Output "NA:$a"; exit }
+$r = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync('${String(message).replace(/'/g, "''")}')) ([Windows.Security.Credentials.UI.UserConsentVerificationResult])
+Write-Output "R:$r"`;
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], { windowsHide: true });
+    let out = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);
+    p.on('error', e => res({ ok: false, error: e.message }));
+    p.on('close', () => {
+      const m = out.match(/(NA|R):(\w+)/);
+      if (!m) return res({ ok: false, error: 'Windows Hello не ответил' });
+      if (m[1] === 'NA') return res({ ok: false, error: m[2] === 'NotConfiguredForUser' ? 'Windows Hello не настроен: Параметры → Учётные записи → Варианты входа' : 'Windows Hello недоступен на этом ПК (' + m[2] + ')' });
+      res(m[2] === 'Verified' ? { ok: true } : { ok: false, error: m[2] === 'Canceled' ? 'Отменено' : 'Проверка не пройдена (' + m[2] + ')' });
+    });
+    p.stdin.end(ps);
+  });
+}
+ipcMain.handle('hello:enable', async () => {
+  if (!hasMaster() || !masterKey) return { ok: false, error: 'Сначала задайте мастер-пароль' };
+  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'Шифрование Windows недоступно' };
+  const v = await helloVerify('APEX Term: включить вход через Windows Hello');
+  if (!v.ok) return v;
+  store.settings.hello = safeStorage.encryptString(masterKey.toString('base64')).toString('base64');
+  saveStore(store);
+  return { ok: true };
+});
+ipcMain.handle('hello:disable', () => { delete store.settings.hello; saveStore(store); return { ok: true }; });
+ipcMain.handle('hello:unlock', async () => {
+  if (!store.settings.hello) return { ok: false, error: 'Windows Hello не включён' };
+  const v = await helloVerify('Разблокировать APEX Term');
+  if (!v.ok) return v;
+  try {
+    const key = Buffer.from(safeStorage.decryptString(Buffer.from(store.settings.hello, 'base64')), 'base64');
+    if (aesDec(key, store.master.check) !== 'apex-ok') throw new Error();
+    masterKey = key; failCount = 0; autoStartTunnels();
+    return { ok: true };
+  } catch { delete store.settings.hello; saveStore(store); return { ok: false, error: 'Ключ Windows Hello устарел — войдите паролем и включите Hello заново' }; }
+});
+ipcMain.handle('hello:status', () => ({ enabled: !!(store && store.settings.hello), platform: process.platform }));
+
+// ---------- сетевые и системные инструменты ----------
+const dns = require('dns').promises;
+function runTool(tabKey, file, args) {
+  return new Promise(res => {
+    const p = spawn(file, args, { windowsHide: true });
+    const dec = new (require('util').TextDecoder)(process.platform === 'win32' ? 'ibm866' : 'utf-8');
+    const out = d => send('tool:out', tabKey, dec.decode(d, { stream: true }));
+    p.stdout.on('data', out); p.stderr.on('data', out);
+    p.on('error', e => { send('tool:out', tabKey, e.message + '\n'); res(); });
+    p.on('close', () => res());
+  });
+}
+ipcMain.handle('tool:ping', (_e, key, host) => /^[\w.:-]+$/.test(host) ? runTool(key, 'ping', process.platform === 'win32' ? ['-n', '4', host] : ['-c', '4', host]) : null);
+ipcMain.handle('tool:trace', (_e, key, host) => /^[\w.:-]+$/.test(host) ? runTool(key, process.platform === 'win32' ? 'tracert' : 'traceroute', process.platform === 'win32' ? ['-d', '-h', '20', host] : ['-n', '-m', '20', host]) : null);
+ipcMain.handle('tool:dns', async (_e, host) => {
+  const out = [];
+  for (const [t, fn] of [['A', 'resolve4'], ['AAAA', 'resolve6'], ['MX', 'resolveMx'], ['NS', 'resolveNs'], ['TXT', 'resolveTxt'], ['CNAME', 'resolveCname']]) {
+    try { const r = await dns[fn](host); for (const x of r) out.push(`${t.padEnd(6)} ${typeof x === 'string' ? x : Array.isArray(x) ? x.join('') : x.exchange ? `${x.priority} ${x.exchange}` : JSON.stringify(x)}`); } catch { }
+  }
+  try { if (/^[\d.]+$/.test(host)) for (const x of await dns.reverse(host)) out.push(`PTR    ${x}`); } catch { }
+  return out.length ? out.join('\n') : 'Записей не найдено';
+});
+ipcMain.handle('tool:scan', async (_e, key, host, from, to) => {
+  from = Math.max(1, +from || 1); to = Math.min(65535, +to || 1024);
+  if (to - from > 5000) to = from + 5000;
+  const open = []; let next = from, done = 0;
+  const one = port => new Promise(r => { const s = net.connect({ host, port }); const fin = ok => { s.destroy(); if (ok) { open.push(port); send('tool:out', key, `✔ ${port} открыт\n`); } r(); }; s.setTimeout(1200, () => fin(false)); s.on('connect', () => fin(true)); s.on('error', () => fin(false)); });
+  const worker = async () => { while (next <= to) { const p = next++; await one(p); if (++done % 200 === 0) send('tool:out', key, `… проверено ${done} из ${to - from + 1}\n`); } };
+  await Promise.all(Array.from({ length: 150 }, worker));
+  return open.sort((a, b) => a - b);
+});
+ipcMain.handle('tool:myip', async () => {
+  try { const r = await enet.fetch('https://api.ipify.org?format=json'); return (await r.json()).ip; } catch { return 'нет связи'; }
+});
+ipcMain.handle('tool:system', (_e, what) => {
+  if (process.platform !== 'win32') return { ok: false, error: 'Только для Windows' };
+  const map = {
+    taskmgr: ['taskmgr.exe', []], devmgmt: ['mmc.exe', ['devmgmt.msc']], ncpa: ['control.exe', ['ncpa.cpl']], services: ['mmc.exe', ['services.msc']],
+    psadmin: ['powershell.exe', ['-NoProfile', '-Command', 'Start-Process powershell -Verb RunAs']], cmdadmin: ['powershell.exe', ['-NoProfile', '-Command', 'Start-Process cmd -Verb RunAs']],
+    hosts: ['powershell.exe', ['-NoProfile', '-Command', 'Start-Process notepad -ArgumentList "$env:SystemRoot\\System32\\drivers\\etc\\hosts" -Verb RunAs']],
+    sysinfo: ['msinfo32.exe', []], firewall: ['control.exe', ['firewall.cpl']]
+  };
+  const m = map[what]; if (!m) return { ok: false, error: 'Неизвестный инструмент' };
+  try { spawn(m[0], m[1], { detached: true, stdio: 'ignore', windowsHide: false }).unref(); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; }
+});
+// открыть локальный файл в встроенном редакторе
+ipcMain.handle('local:openFile', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Открыть файл', properties: ['openFile'] });
+  if (r.canceled) return null;
+  const st = fs.statSync(r.filePaths[0]);
+  if (st.size > 5 * 1024 * 1024) return { error: 'Файл больше 5 МБ' };
+  return { path: r.filePaths[0], text: fs.readFileSync(r.filePaths[0], 'utf8') };
+});
+ipcMain.handle('local:saveFile', async (_e, file, text) => {
+  let f = file;
+  if (!f) { const r = await dialog.showSaveDialog(win, { title: 'Сохранить файл' }); if (r.canceled) return { ok: false }; f = r.filePath; }
+  fs.writeFileSync(f, text); return { ok: true, path: f };
+});
+// открыть файл сервера во внешнем редакторе — изменения сами загружаются обратно
+ipcMain.handle('sftp:openExternal', async (_e, tabId, remote) => {
+  const editor = (store.settings.general || {}).editor;
+  if (!editor || !fs.existsSync(editor)) return { ok: false, error: 'Укажите внешний редактор в Настройки → Общие' };
+  try {
+    const sftp = await getSftp(tabId);
+    const dir = path.join(app.getPath('temp'), 'apex-term-edit', uid());
+    fs.mkdirSync(dir, { recursive: true });
+    const local = path.join(dir, path.posix.basename(remote));
+    await p(cb => sftp.fastGet(remote, local, cb));
+    let busy = false, last = fs.statSync(local).mtimeMs;
+    const w = fs.watch(local, async () => {
+      if (busy) return; busy = true;
+      setTimeout(async () => {
+        try { const m = fs.statSync(local).mtimeMs; if (m !== last) { last = m; const s2 = await getSftp(tabId); await p(cb => s2.fastPut(local, remote, cb)); send('toast', `Сохранено на сервер: ${path.posix.basename(remote)}`); } } catch (e) { send('toast', 'Не удалось загрузить: ' + e.message); }
+        busy = false;
+      }, 400);
+    });
+    setTimeout(() => w.close(), 6 * 3600 * 1000);
+    spawn(editor, [local], { detached: true, stdio: 'ignore' }).unref();
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('dialog:file', async (_e, title, filters) => { const r = await dialog.showOpenDialog(win, { title, filters, properties: ['openFile'] }); return r.canceled ? '' : r.filePaths[0]; });
+ipcMain.handle('dialog:dir', async (_e, title) => { const r = await dialog.showOpenDialog(win, { title, properties: ['openDirectory', 'createDirectory'] }); return r.canceled ? '' : r.filePaths[0]; });
+ipcMain.handle('open:path', (_e, p2) => shell.openPath(p2));
+ipcMain.handle('app:paths', () => ({ userData: app.getPath('userData'), logs: path.join(app.getPath('documents'), 'APEX Term', 'logs') }));
+
+// ---------- меню сессий как в MobaXterm ----------
+function sessionFromFileObj(x) {
+  const { password, passphrase, keyData, id, ...rest } = x;
+  return { auth: 'password', keyPath: '', password: '', passphrase: '', color: '', note: '', ...rest, id: uid(), port: parseInt(rest.port, 10) || 22, user: rest.user || 'root', type: rest.type || 'ssh' };
+}
+ipcMain.handle('import:json', async () => {
+  const r = await dialog.showOpenDialog(win, { title: 'Импорт сессий из файла', filters: [{ name: 'Сессии APEX Term', extensions: ['json'] }], properties: ['openFile'] });
+  if (r.canceled) return { count: 0, store: publicStore() };
+  try {
+    const d = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
+    const list = Array.isArray(d) ? d : (d.sessions || (d.host ? [d] : []));
+    let count = 0;
+    for (const x of list) {
+      if (!x.host && !x.url) continue;
+      if (store.sessions.some(s => s.host === x.host && s.port === (+x.port || 22) && s.user === x.user && (s.folder || '') === (x.folder || '') && s.name === x.name)) continue;
+      const s = sessionFromFileObj(x); if (s.folder) addFolderPath(s.folder); store.sessions.push(s); count++;
+    }
+    for (const f of d.folders || []) addFolderPath(f);
+    saveStore(store);
+    return { count, store: publicStore() };
+  } catch (e) { return { count: 0, error: 'Не удалось прочитать файл: ' + e.message, store: publicStore() }; }
+});
+ipcMain.handle('import:putty', async () => {
+  if (process.platform !== 'win32') return { count: 0, error: 'PuTTY есть только в Windows', store: publicStore() };
+  const out = await new Promise(res => { const p = spawn('reg', ['query', 'HKCU\\Software\\SimonTatham\\PuTTY\\Sessions', '/s'], { windowsHide: true }); let o = ''; p.stdout.on('data', d => o += d); p.on('close', () => res(o)); p.on('error', () => res('')); });
+  const sessions = []; let cur = null;
+  for (const line of out.split(/\r?\n/)) {
+    const k = line.match(/\\Sessions\\(.+)$/); if (k) { cur = { name: decodeURIComponent(k[1].replace(/%(?![0-9A-F]{2})/gi, '%25')), host: '', port: 22, user: '' }; sessions.push(cur); continue; }
+    const v = line.trim().match(/^(\S+)\s+REG_\w+\s+(.*)$/); if (!v || !cur) continue;
+    if (v[1] === 'HostName') cur.host = v[2].trim(); if (v[1] === 'PortNumber') cur.port = parseInt(v[2], 16) || 22; if (v[1] === 'UserName') cur.user = v[2].trim(); if (v[1] === 'Protocol') cur.proto = v[2].trim();
+  }
+  let count = 0;
+  for (const x of sessions) {
+    if (!x.host || (x.proto && !/ssh|telnet/i.test(x.proto))) continue;
+    let host = x.host, user = x.user; const at = host.lastIndexOf('@'); if (at > 0) { user = user || host.slice(0, at); host = host.slice(at + 1); }
+    if (store.sessions.some(s => s.host === host && s.port === x.port)) continue;
+    addFolderPath('PuTTY');
+    store.sessions.push(sessionFromFileObj({ name: x.name, host, port: x.port, user: user || 'root', type: /telnet/i.test(x.proto || '') ? 'telnet' : 'ssh', folder: 'PuTTY' })); count++;
+  }
+  saveStore(store);
+  return { count, found: sessions.length, store: publicStore() };
+});
+ipcMain.handle('session:exportOne', async (_e, id) => {
+  const s = store.sessions.find(x => x.id === id); if (!s) return false;
+  const r = await dialog.showSaveDialog(win, { title: 'Сохранить сессию в файл', defaultPath: `${(s.name || s.host).replace(/[\\/:*?"<>|]/g, '_')}.json` });
+  if (r.canceled) return false;
+  const { password, passphrase, ...rest } = s;
+  fs.writeFileSync(r.filePath, JSON.stringify({ sessions: [rest] }, null, 2));
+  return true;
+});
+ipcMain.handle('export:html', async () => {
+  const r = await dialog.showSaveDialog(win, { title: 'HTML-страница со списком сессий', defaultPath: 'APEX-Term-sessions.html' });
+  if (r.canceled) return false;
+  const esc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const rows = store.sessions.slice().sort((a, b) => ((a.folder || '') + a.name).localeCompare((b.folder || '') + b.name, 'ru', { numeric: true }))
+    .map(s => `<tr><td>${esc(s.folder)}</td><td><b>${esc(s.name)}</b></td><td>${esc((s.type || 'ssh').toUpperCase())}</td><td><code>${esc(s.type === 'browser' ? s.url : `${s.user}@${s.host}:${s.port}`)}</code></td><td>${esc(s.note)}</td></tr>`).join('\n');
+  fs.writeFileSync(r.filePath, `<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><title>Сессии APEX Term</title><style>body{font:14px Segoe UI,sans-serif;background:#1e2430;color:#e9eef6;padding:24px}table{border-collapse:collapse;width:100%}td,th{padding:8px 10px;border-bottom:1px solid #3d4555;text-align:left}th{color:#4aa3ff}code{color:#7CFC9A}</style></head><body><h1>Сессии APEX Term</h1><p>${new Date().toLocaleString('ru')} · всего: ${store.sessions.length}</p><table><tr><th>Папка</th><th>Название</th><th>Тип</th><th>Адрес</th><th>Заметка</th></tr>${rows}</table></body></html>`);
+  shell.openPath(r.filePath);
+  return true;
+});
+ipcMain.handle('shortcut:create', (_e, id) => {
+  const s = store.sessions.find(x => x.id === id);
+  if (!s) return { ok: false, error: 'Сессия не найдена' };
+  if (process.platform !== 'win32') return { ok: false, error: 'Ярлыки — только в Windows' };
+  const file = path.join(app.getPath('desktop'), `${(s.name || s.host).replace(/[\\/:*?"<>|]/g, '_')}.lnk`);
+  const ok = shell.writeShortcutLink(file, { target: process.execPath, args: `--session=${s.id}`, description: `APEX Term: ${s.name}`, icon: process.execPath, iconIndex: 0 });
+  return ok ? { ok: true, path: file } : { ok: false, error: 'Не удалось создать ярлык' };
+});
+ipcMain.handle('sessions:clear', (_e, folder) => {
+  const inside = f => folder === '' ? true : (f || '') === folder || (f || '').startsWith(folder + '/');
+  const before = store.sessions.length;
+  store.sessions = store.sessions.filter(s => !inside(s.folder));
+  saveStore(store);
+  return { removed: before - store.sessions.length, store: publicStore() };
+});
+// открыть сессию из ярлыка: APEX Term.exe --session=<id>
+function sessionArg(argv) { const a = (argv || []).find(x => /^--session=/.test(x)); return a ? a.split('=')[1] : null; }
+let pendingSession = sessionArg(process.argv);
+app.on('second-instance', (_e, argv) => { const id = sessionArg(argv); if (id) send('open:session', id); });
+ipcMain.handle('open:pending', () => { const id = pendingSession; pendingSession = null; return id; });

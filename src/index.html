@@ -5,6 +5,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;">
 <title>APEX Term</title>
 <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+<link rel="stylesheet" href="../node_modules/codemirror/lib/codemirror.css">
+<link rel="stylesheet" href="../node_modules/codemirror/addon/dialog/dialog.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -22,6 +24,7 @@
 <div id="toolbar">
   <button class="tb" id="tbSession" title="Новая сессия"><i class="ico ico-session"></i><span>Сессия</span></button>
   <button class="tb" id="tbServers" title="Сессии"><i class="ico ico-servers"></i><span>Серверы</span></button>
+  <button class="tb" id="tbLocal" title="Локальный терминал Windows (PowerShell, CMD, WSL)"><i class="ico ico-local"></i><span>Терминал</span></button>
   <button class="tb" id="tbTools" title="Инструменты"><i class="ico ico-tools"></i><span>Инструменты</span></button>
   <button class="tb" id="tbSessions" title="Избранные сессии"><i class="ico ico-star"></i><span>Сессии</span></button>
   <button class="tb" id="tbView" title="Вид"><i class="ico ico-view"></i><span>Вид</span></button>
@@ -29,6 +32,8 @@
   <button class="tb" id="tbMulti" title="Ввод во все вкладки сразу"><i class="ico ico-multi"></i><span>МультиВвод</span></button>
   <button class="tb" id="tbTunnel" title="SSH-туннели (проброс портов)"><i class="ico ico-tunnel"></i><span>Туннели</span></button>
   <button class="tb" id="tbMacros" title="Быстрые команды"><i class="ico ico-macros"></i><span>Команды</span></button>
+  <button class="tb" id="tbGames" title="Игры"><i class="ico ico-games"></i><span>Игры</span></button>
+  <button class="tb" id="tbFull" title="Полный экран (F11)"><i class="ico ico-full"></i><span>Экран</span></button>
   <button class="tb" id="tbLock" title="Заблокировать (Ctrl+L)"><i class="ico ico-lock"></i><span>Блокировка</span></button>
   <button class="tb" id="tbSettings" title="Настройки"><i class="ico ico-settings"></i><span>Настройки</span></button>
   <button class="tb" id="tbHelp" title="Справка"><i class="ico ico-help"></i><span>Справка</span></button>
@@ -54,6 +59,7 @@
       <div id="sideRail">
         <button class="rail active" data-pane="sessions" title="Сессии"><i class="ico ico-star"></i></button>
         <button class="rail" data-pane="sftp" title="SFTP"><i class="ico ico-sftp sm"></i></button>
+        <button class="rail" data-pane="tools" title="Инструменты"><i class="ico ico-tools sm"></i></button>
         <button class="rail" data-pane="macros" title="Команды"><i class="ico ico-macros sm"></i></button>
       </div>
       <div id="panes">
@@ -71,10 +77,12 @@
             <button data-act="delete" title="Удалить">✕</button>
           </div>
           <input id="sftpPath" spellcheck="false">
-          <div id="sftpList"><div class="hint">Откройте SSH-вкладку — здесь появятся файлы сервера.<br><br>Файлы можно перетащить сюда мышкой.</div></div>
+          <div id="sftpList" tabindex="0"><div class="hint">Откройте SSH-вкладку — здесь появятся файлы сервера.<br><br>Файлы можно перетащить сюда мышкой.</div></div>
+          <label class="chk follow"><input type="checkbox" id="followFolder" checked> Следовать за папкой терминала</label>
         </div>
+        <div class="pane" id="pane-tools"><div id="toolsTree"></div></div>
         <div class="pane" id="pane-macros">
-          <div class="macrohead">Быстрые команды <button id="macroAdd" title="Добавить">＋</button></div>
+          <div class="macrohead">Быстрые команды <span><button id="macroLib" title="Библиотека команд">📚</button> <button id="macroAdd" title="Добавить свою">＋</button></span></div>
           <div id="macroList"></div>
           <div class="hint small">Клик — отправить в активную вкладку.<br>С МультиВводом — во все сразу.</div>
         </div>
@@ -97,6 +105,7 @@
           <div class="brand"><i class="ico ico-logo big"></i><div><h1>APEX Term</h1><p>SSH, SFTP и панели в одном окне</p></div></div>
           <div class="homeacts">
             <button class="bigbtn" id="homeNew"><i class="ico ico-session"></i>Новая сессия</button>
+            <button class="bigbtn" id="homeLocal"><i class="ico ico-local"></i>Локальный терминал</button>
             <button class="bigbtn" id="homeImport"><i class="ico ico-import"></i>Импорт из MobaXterm</button>
           </div>
           <h3>Недавние сессии</h3>
@@ -104,7 +113,7 @@
         </div>
       </div>
     </div>
-    <div id="status">
+    <div id="status" hidden>
       <span class="st" id="stHost"><i class="ico ico-session xs"></i><b>—</b></span>
       <span class="st" id="stCpu"><i class="ico ico-cpu xs"></i><b>—</b><canvas id="cpuGraph" width="90" height="16"></canvas></span>
       <span class="st" id="stMem"><i class="ico ico-ram xs"></i><b>—</b></span>
@@ -217,59 +226,41 @@
 
 <!-- Настройки -->
 <div class="modal" id="dlgSettings">
-  <div class="dlg wide">
+  <div class="dlg wide xl">
     <div class="dlgtitle">Настройки APEX Term <button class="x" data-close>✕</button></div>
-    <div class="settabs">
-      <button class="settab sel" data-set="general"><i class="ico ico-settings"></i>Общие</button>
-      <button class="settab" data-set="terminal"><i class="ico ico-session"></i>Терминал</button>
-      <button class="settab" data-set="security"><i class="ico ico-lock"></i>Защита</button>
-      <button class="settab" data-set="news"><i class="ico ico-news"></i>Что нового</button>
-      <button class="settab" data-set="versions"><i class="ico ico-versions"></i>Версии</button>
-      <button class="settab" data-set="about"><i class="ico ico-logo"></i>О программе</button>
-    </div>
+    <div class="settabs" id="setTabs"></div>
     <div class="dlgbody setbody">
-      <div class="setpane" id="set-general">
-        <label class="chk"><input type="checkbox" id="setConfirm"> Спрашивать перед закрытием вкладки</label>
-        <label class="chk"><input type="checkbox" id="setRestore"> При запуске открывать сессии, которые были открыты</label>
-        <hr>
-        <div class="updsec">
-          <div class="updsec-h"><i class="ico ico-github sm"></i><b>Обновления с GitHub</b></div>
-          <label class="chk"><input type="checkbox" id="setUpdates"> Проверять обновления автоматически (при запуске и раз в 6 часов)</label>
-          <div class="updsec-row"><span id="updState">Ещё не проверялось</span><button class="btn" id="updCheckNow">🔄 Проверить сейчас</button></div>
-          <small class="dim">Источник: github.com/Dubstep2004/apex-term/releases</small>
-        </div>
-        <hr>
-        <div class="secbtns"><button class="btn" id="setExport">Сохранить список сессий в файл</button><button class="btn" id="setImport2">Импорт из MobaXterm</button></div>
-      </div>
-      <div class="setpane" id="set-terminal" hidden>
-        <label class="line">Размер шрифта <input id="setFont" type="number" min="9" max="28"></label>
-        <label class="line">Тема терминала
-          <select id="setTheme"><option value="moba">Тёмная (по умолчанию)</option><option value="black">Чёрная</option><option value="solar">Solarized</option><option value="light">Светлая</option></select></label>
-        <label class="line">Курсор <select id="setCursor"><option value="block">Блок</option><option value="bar">Черта</option><option value="underline">Подчёркивание</option></select></label>
-        <label class="chk"><input type="checkbox" id="setCopy"> Копировать при выделении</label>
-        <label class="chk"><input type="checkbox" id="setPaste"> Вставка правой кнопкой мыши</label>
-        <label class="chk"><input type="checkbox" id="setBell"> Звук при сигнале терминала</label>
-      </div>
-      <div class="setpane" id="set-security" hidden>
-        <div class="line"><b>🔒 Мастер-пароль</b><span id="masterState"></span></div>
-        <p class="hint small" style="text-align:left;padding:0">Защищает вход в программу и все сохранённые пароли серверов.</p>
-        <div class="secbtns"><button class="btn" id="setMaster">Задать мастер-пароль</button><button class="btn" id="delMaster">Отключить</button></div>
-        <label class="line">Автоблокировка при простое <select id="setAutoLock"><option value="0">Выкл</option><option value="5">5 минут</option><option value="15">15 минут</option><option value="30">30 минут</option><option value="60">1 час</option></select></label>
-        <label class="chk"><input type="checkbox" id="setLockMin"> Блокировать при сворачивании окна</label>
-      </div>
+      <div class="setpane" id="set-general"></div>
+      <div class="setpane" id="set-terminal" hidden></div>
+      <div class="setpane" id="set-ssh" hidden></div>
+      <div class="setpane" id="set-display" hidden></div>
+      <div class="setpane" id="set-toolbar" hidden></div>
+      <div class="setpane" id="set-misc" hidden></div>
+      <div class="setpane" id="set-security" hidden></div>
       <div class="setpane" id="set-news" hidden><div id="newsBox"></div></div>
       <div class="setpane" id="set-versions" hidden>
         <div class="verhead"><div><b>Установлена версия <span id="verCur"></span></b><br><small id="verUpd">Проверка обновлений…</small></div><button class="btn" id="verCheck">Проверить обновления</button></div>
         <div id="verList"></div>
       </div>
       <div class="setpane" id="set-about" hidden>
-        <div class="brand"><i class="ico ico-logo big"></i><div><h1>APEX Term</h1><p id="aboutVer"></p></div></div>
-        <p>SSH, Telnet, RDP, SFTP, туннели и веб-панели в одном окне.</p>
-        <p>Все сессии и пароли хранятся только на этом компьютере. Программа ничего не отправляет в интернет, кроме проверки обновлений на GitHub.</p>
-        <p><a href="https://github.com/Dubstep2004/apex-term" target="_blank">github.com/Dubstep2004/apex-term</a></p>
+        <div class="about">
+          <img src="img/logo.png" width="120" alt="">
+          <h1>APEX Term</h1>
+          <p class="ver" id="aboutVer"></p>
+          <p>SSH, SFTP, Telnet, RDP, локальный терминал, туннели и веб-панели в одном окне.</p>
+          <p class="dim">Все сессии и пароли хранятся только на этом компьютере. В интернет программа обращается только к вашим серверам и к GitHub для проверки обновлений.</p>
+          <div class="aboutlinks">
+            <a href="#" data-url="https://github.com/Dubstep2004/apex-term"><i class="ico ico-github sm"></i>Сайт</a>
+            <a href="#" data-set="news"><i class="ico ico-news sm"></i>Что нового</a>
+            <a href="#" data-set="versions"><i class="ico ico-versions sm"></i>Обновления</a>
+            <a href="#" data-url="https://github.com/Dubstep2004/apex-term#readme"><i class="ico ico-help sm"></i>Документация</a>
+            <a href="#" data-url="https://github.com/Dubstep2004/apex-term/issues"><i class="ico ico-tools sm"></i>Сообщить об ошибке</a>
+          </div>
+          <p class="dim small">Спасибо проектам xterm.js, ssh2, Electron, CodeMirror и node-pty.</p>
+        </div>
       </div>
     </div>
-    <div class="dlgfoot"><button class="btn ok" id="setOk">Сохранить</button><button class="btn cancel" data-close>Отмена</button></div>
+    <div class="dlgfoot"><button class="btn ok" id="setOk">✔ Сохранить</button><button class="btn cancel" data-close>Отмена</button></div>
   </div>
 </div>
 
@@ -309,7 +300,8 @@
 <div class="modal" id="dlgEditor">
   <div class="dlg editor">
     <div class="dlgtitle"><span id="edTitle"></span><button class="x" data-close>✕</button></div>
-    <textarea id="edText" spellcheck="false"></textarea>
+    <div class="edbar"><select id="edMode"></select><span id="edInfo"></span><span class="dim">Ctrl+S — сохранить · Ctrl+F — поиск</span></div>
+    <div id="edHost"></div>
     <div class="dlgfoot"><button class="btn ok" id="edSave">Сохранить на сервер</button><button class="btn cancel" data-close>Закрыть</button></div>
   </div>
 </div>
@@ -322,6 +314,7 @@
     <p>Введите мастер-пароль</p>
     <input id="lockInput" type="password" autocomplete="off">
     <button class="btn ok" id="lockOk">Разблокировать</button>
+    <button class="btn" id="lockHello" hidden>🪟 Windows Hello</button>
     <p class="err" id="lockErr"></p>
   </div>
 </div>
@@ -344,12 +337,63 @@
 </div>
 
 <div id="ctx"></div>
+<pre id="sttip" hidden></pre>
+
+<!-- Подтверждение ключа нового сервера / общие вопросы -->
+<div class="modal" id="dlgAsk">
+  <div class="dlg">
+    <div class="dlgtitle"><span id="askTitle"></span><button class="x" data-close>✕</button></div>
+    <div class="dlgbody" id="askBody"></div>
+    <div class="dlgfoot"><button class="btn ok" id="askYes">Да</button><button class="btn cancel" id="askNo" data-close>Нет</button></div>
+  </div>
+</div>
+
+<!-- Библиотека быстрых команд -->
+<div class="modal" id="dlgLib">
+  <div class="dlg wide">
+    <div class="dlgtitle">Библиотека быстрых команд <button class="x" data-close>✕</button></div>
+    <div class="dlgbody libbody">
+      <div class="libcats" id="libCats"></div>
+      <div class="libmain"><input id="libSearch" placeholder="Поиск команды…" spellcheck="false"><div id="libList"></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- Игры -->
+<div class="modal" id="dlgGame">
+  <div class="dlg game">
+    <div class="dlgtitle"><span id="gameTitle"></span><button class="x" data-close>✕</button></div>
+    <div class="dlgbody" id="gameBody"></div>
+  </div>
+</div>
 <div id="toast"></div>
 
 <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+<script src="../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
+<script src="../node_modules/codemirror/lib/codemirror.js"></script>
+<script src="../node_modules/codemirror/mode/shell/shell.js"></script>
+<script src="../node_modules/codemirror/mode/nginx/nginx.js"></script>
+<script src="../node_modules/codemirror/mode/yaml/yaml.js"></script>
+<script src="../node_modules/codemirror/mode/javascript/javascript.js"></script>
+<script src="../node_modules/codemirror/mode/python/python.js"></script>
+<script src="../node_modules/codemirror/mode/properties/properties.js"></script>
+<script src="../node_modules/codemirror/mode/xml/xml.js"></script>
+<script src="../node_modules/codemirror/mode/toml/toml.js"></script>
+<script src="../node_modules/codemirror/mode/sql/sql.js"></script>
+<script src="../node_modules/codemirror/addon/mode/simple.js"></script>
+<script src="../node_modules/codemirror/mode/dockerfile/dockerfile.js"></script>
+<script src="../node_modules/codemirror/addon/search/searchcursor.js"></script>
+<script src="../node_modules/codemirror/addon/search/search.js"></script>
+<script src="../node_modules/codemirror/addon/dialog/dialog.js"></script>
+<script src="../node_modules/codemirror/addon/edit/matchbrackets.js"></script>
+<script src="../node_modules/codemirror/addon/selection/active-line.js"></script>
+<script src="themes.js"></script>
+<script src="i18n.js"></script>
 <script src="icons.js"></script>
 <script src="changelog.js"></script>
 <script src="renderer.js"></script>
+<script src="settings-ui.js"></script>
+<script src="tools-ui.js"></script>
 </body>
 </html>
