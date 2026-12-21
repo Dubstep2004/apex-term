@@ -196,7 +196,7 @@ namespace ApexSetup
             sp.Children.Add(new TextBlock { Text = text, FontSize = 12.5, Foreground = B("#C9D3E6"), TextWrapping = TextWrapping.Wrap });
             var c = CardOf(sp); c.Margin = new Thickness(0, 0, 10, 10); return c;
         }
-        Button Btn(string t, bool primary, RoutedEventHandler click) { var b = new Button { Content = t, Style = (Style)FindResource(primary ? "BtnP" : "Btn") }; b.Click += click; return b; }
+        Button Btn(string t, bool primary, RoutedEventHandler click) { var b = new Button { Content = t, Style = (Style)FindResource(primary ? "BtnP" : "Btn") }; if (click != null) b.Click += click; return b; }
         CheckBox Chk(string t, bool v) => new CheckBox { Content = t, IsChecked = v, Style = (Style)FindResource("Chk") };
         static DockPanel Footer(UIElement left, params Button[] buttons)
         {
