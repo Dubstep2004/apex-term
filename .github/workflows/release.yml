@@ -58,6 +58,10 @@ jobs:
         if: steps.ver.outputs.skip == 'false'
         run: npm ci
 
+      - name: Русский веб-установщик (шаблон загрузки)
+        if: steps.ver.outputs.skip == 'false'
+        run: node scripts/patch-web-installer.js
+
       - name: Сборка установщика
         if: steps.ver.outputs.skip == 'false'
         shell: bash
