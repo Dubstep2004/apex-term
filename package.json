@@ -1,6 +1,6 @@
 {
   "name": "apex-term",
-  "version": "1.4.2",
+  "version": "1.4.3",
   "description": "SSH/SFTP клиент",
   "main": "main.js",
   "scripts": {
@@ -47,13 +47,7 @@
       "icon": "build/icon.ico",
       "target": [
         {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "nsis-web",
+          "target": "dir",
           "arch": [
             "x64"
           ]

@@ -143,7 +143,7 @@ SFTP-браузер с **«Следовать за папкой терминал
 
 ## ⬇️ Установка
 
-1. Откройте [**Releases**](https://github.com/Dubstep2004/apex-term/releases/latest) и скачайте `APEX-Term-Setup-x.y.z.exe` (полный, около 90 МБ) — или маленький `APEX-Term-Web-Setup-x.y.z.exe` (около 1 МБ), который сам скачает программу с GitHub во время установки.
+1. Откройте [**Releases**](https://github.com/Dubstep2004/apex-term/releases/latest) и скачайте `APEX-Term-Setup-x.y.z.exe` (полный, около 90 МБ) — или маленький `APEX-Term-Web-Setup-x.y.z.exe` (0,3 МБ), который сам скачает программу с GitHub и покажет, сколько скачано, скорость и сколько осталось.
 2. Запустите установщик: выберите папку — ярлыки на рабочем столе и в меню «Пуск» создадутся сами.
 3. Если появится синее окно SmartScreen: **Подробнее → Выполнить в любом случае** (у программы нет платной цифровой подписи).
 
@@ -152,11 +152,11 @@ SFTP-браузер с **«Следовать за папкой терминал
 <br>
 <div align="center">
 
-| 1. Лицензия | 2. Для кого установить | 3. Папка |
+| 1. Приветствие | 2. Лицензия | 3. Папка и ярлыки |
 |:---:|:---:|:---:|
-| <img src="docs/installer/1-licenziya.png" width="290"> | <img src="docs/installer/2-dlya-kogo.png" width="290"> | <img src="docs/installer/3-papka.png" width="290"> |
-| **4. Установка** | **5. Готово** | **6. Первый запуск** |
-| <img src="docs/installer/4-ustanovka.png" width="290"> | <img src="docs/installer/5-gotovo.png" width="290"> | <img src="docs/installer/6-zapusk-v-windows.png" width="290"> |
+| <img src="docs/installer/1-privetstvie.png" width="290"> | <img src="docs/installer/2-licenziya.png" width="290"> | <img src="docs/installer/3-papka.png" width="290"> |
+| **4. Скачивание** | **5. Готово** | **Нет интернета** |
+| <img src="docs/installer/4-skachivanie.png" width="290"> | <img src="docs/installer/5-gotovo.png" width="290"> | <img src="docs/installer/6-oshibka.png" width="290"> |
 
 </div>
 </details>
