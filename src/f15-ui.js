@@ -358,7 +358,7 @@ if (window.X14) {
 }
 // добавить панели в «Инструменты»
 const _extra15 = window.EXTRA_TOOL_GROUPS;
-window.EXTRA_TOOL_GROUPS = () => { const g = _extra15(); const s = g.find(x => /Панели сервера/.test(x[0])); if (s) s[1].push(['mem', 'Swap (файл подкачки)', openSwap], ['clock', 'Имя сервера и часовой пояс', openHostTime]); return g; };
+window.EXTRA_TOOL_GROUPS = () => { const g = _extra15(); const s = g.find(x => /Панели сервера/.test(x[0])); if (s) s[1].push(['ram', 'Swap (файл подкачки)', openSwap], ['clock', 'Имя сервера и часовой пояс', openHostTime]); return g; };
 
 // ================= RDP прямо во вкладке =================
 const _openSession15 = openSession;

@@ -24,13 +24,42 @@ out.push(`<p align="center">${rel.date}</p>\n`);
 const order = Object.keys(CHANGELOG_TAGS);
 const counts = order.map(t => [t, rel.items.filter(i => i[0] === t).length]).filter(([, n]) => n);
 out.push('<p align="center">\n' + counts.map(([t, n]) => counter(CHANGELOG_TAGS[t].label, n, CHANGELOG_TAGS[t].color)).join('\n') + '\n</p>\n');
-out.push('## 🆕 Что нового\n');
-for (const t of order) for (const [tt, text] of rel.items) if (tt === t) out.push(`${badge(CHANGELOG_TAGS[t].label, CHANGELOG_TAGS[t].color)} ${text}  `);
-out.push('\n## ⬇️ Скачать\n');
+// разделы как в больших релизах: заголовки, жирные названия, «Проблема / Решение» у исправлений
+const KEY = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
+const SECTIONS = [['new', '✨ Новые возможности'], ['sec', '🛡️ Безопасность'], ['imp', '⚡ Улучшения'], ['fix', '🐛 Исправленные ошибки']];
+const lower = t => /^[A-ZА-ЯЁ][a-zа-яё]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t; // «VPN», «RDP» не трогаем
+const bullet = ([, text, x = {}]) => {
+  if (!x.t) return `- ${text}`;
+  let d = x.d || text;
+  // «Проверка блокировок: …» — убираем повтор заголовка в начале
+  if (!x.d && d.toLowerCase().startsWith(x.t.toLowerCase())) { const cut = d.slice(x.t.length).replace(/^[\s:—–-]+/, ''); if (cut.length > 15) d = cut; }
+  return `- **${x.e ? x.e + ' ' : ''}${x.t}:** ${lower(d)}`;
+};
+let first = true;
+for (const [tag, head] of SECTIONS) {
+  const list = rel.items.filter(i => i[0] === tag); if (!list.length) continue;
+  if (!first) out.push('\n---\n'); first = false;
+  out.push(`## ${head}\n`);
+  if (tag === 'fix') list.forEach((it, i) => {
+    const x = it[2] || {};
+    out.push(`### ${KEY[i] || (i + 1) + '.'} ${x.t || it[1]}\n`);
+    if (x.p) out.push(`- **Проблема:** ${x.p}`);
+    if (x.s) out.push(`- **Решение:** ${x.s}`);
+    if (!x.p && !x.s && x.t) out.push(`- ${it[1]}`);
+    out.push('');
+  });
+  else for (const it of list) out.push(bullet(it));
+}
+out.push('\n---\n');
+out.push('## ⬇️ Скачать\n');
 out.push(`**APEX-Term-Setup-${ver}.exe** — установщик: выбор папки, ярлыки на рабочем столе и в меню «Пуск», удаление через «Приложения». Обновление ставится поверх, сессии и пароли сохраняются.`);
 out.push('');
 out.push(`**APEX-Term-Web-Setup-${ver}.exe** — маленький веб-установщик (0,3 МБ): сам скачивает программу с GitHub и показывает, сколько скачано, скорость и сколько осталось. Нужен интернет. Файл \`apex-term-…-x64.zip\` рядом — это сама программа для веб-установщика, качать его вручную не нужно.`);
 out.push('\n> Windows может показать окно SmartScreen, потому что у программы нет цифровой подписи: **Подробнее → Выполнить в любом случае**.');
 const prev = CHANGELOG[CHANGELOG.indexOf(rel) + 1];
 if (prev) out.push(`\n**Все изменения:** https://github.com/${repo}/compare/v${prev.v}...v${ver}`);
+// скрытый блок для окна «Доступна новая версия» в программах до 1.5.3 (они читают строки с метками)
+out.push('\n<!-- для окна обновления в программе');
+for (const t of order) for (const [tt, text] of rel.items) if (tt === t) out.push(`${badge(CHANGELOG_TAGS[t].label, CHANGELOG_TAGS[t].color)} ${text}`);
+out.push('-->');
 console.log(out.join('\n'));

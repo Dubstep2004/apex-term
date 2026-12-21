@@ -260,7 +260,7 @@ ipcMain.on('hotkey:update', registerHotkey);
 const OPEN = new Set(['store:get', 'master:unlock', 'hello:unlock', 'hello:status', 'app:info', 'vault:state', 'recovery:use', 'vault:reset']);
 const _handle = ipcMain.handle.bind(ipcMain);
 // эти действия требуют открытого сейфа (IP, логины, пароли)
-const NEED_VAULT = new Set(['ssh:connect', 'telnet:connect', 'rdp:open', 'rdp:tab', 'totp:set', 'totp:codes', 'sync:now', 'sync:pull', 'sync:setup', 'vnc:open', 'session:spawn', 'fs:open', 'tunnel:start', 'tunnel:save', 'session:save',
+const NEED_VAULT = new Set(['ssh:connect', 'telnet:connect', 'rdp:open', 'rdp:tab', 'net:pingSeries', 'net:trace', 'net:checkhost', 'totp:set', 'totp:codes', 'sync:now', 'sync:pull', 'sync:setup', 'vnc:open', 'session:spawn', 'fs:open', 'tunnel:start', 'tunnel:save', 'session:save',
   'import:moba', 'import:json', 'import:putty', 'import:winscp', 'import:securecrt', 'import:sshconfig', 'import:csv', 'export:json', 'export:html', 'export:csv', 'session:exportOne',
   'transfer:export', 'transfer:import', 'vault:list', 'vault:save', 'vault:delete', 'vault:reveal', 'vault:copy', 'vault:sessionSecret', 'knownhost:forget', 'backup:restore']);
 ipcMain.handle = (ch, fn) => _handle(ch, async (...a) => {

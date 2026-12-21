@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('api', {
   // 1.5
   winDetach: inv('win:detach'), winLook: inv('win:look'), badge: (n, url) => ipcRenderer.send('app:badge', n, url), flash: () => ipcRenderer.send('app:flash'),
   totpSet: inv('totp:set'), totpCodes: inv('totp:codes'),
+  netPingSeries: inv('net:pingSeries'), netTrace: inv('net:trace'), netCheckHost: inv('net:checkhost'),
   geoFill: inv('geo:fill'), geoSet: inv('geo:set'), geoLookup: inv('geo:lookup'), geoInfo: inv('geo:info'),
   syncGet: inv('sync:get'), syncPickDir: inv('sync:pickDir'), syncSetup: inv('sync:setup'), syncOff: inv('sync:off'), syncNow: inv('sync:now'), syncPull: inv('sync:pull'), syncSkip: inv('sync:skip'),
   onSyncAvailable: on('sync:available'), onSyncState: on('sync:state'),

@@ -316,6 +316,60 @@ function init(ctx) {
   ipcMain.handle('geo:lookup', async (_e, host) => ({ country: await hostCountry(host) }));
   ipcMain.handle('geo:info', () => { try { return { src: geoLoad().src }; } catch (e) { return { error: e.message }; } });
 
+  // ===== сеть: пинг-серия, маршрут, доступность из разных стран =====
+  const sessHost = sid => { const s = store().sessions.find(x => x.id === sid); return s && s.host ? { host: s.host.trim(), port: +s.port || 22, s } : null; };
+  const tcpTime = (host, port, ms = 3000) => new Promise(res => { const t0 = process.hrtime.bigint(); const so = require('net').connect({ host, port }); const fin = v => { try { so.destroy(); } catch { } res(v); }; so.setTimeout(ms, () => fin(null)); so.on('connect', () => fin(Number(process.hrtime.bigint() - t0) / 1e6)); so.on('error', () => fin(null)); });
+  ipcMain.handle('net:pingSeries', async (_e, sid, count) => {
+    const h = sessHost(sid); if (!h) return { ok: false, error: 'У сессии нет адреса' };
+    const out = []; for (let i = 0; i < Math.min(30, count || 10); i++) { out.push(await tcpTime(h.host, h.port)); await new Promise(r => setTimeout(r, 250)); }
+    return { ok: true, list: out, port: h.port };
+  });
+  ipcMain.handle('net:trace', (_e, sid) => new Promise(res => {
+    const h = sessHost(sid); if (!h) return res({ ok: false, error: 'У сессии нет адреса' });
+    if (!/^[\w.:-]+$/.test(h.host)) return res({ ok: false, error: 'Неверный адрес' });
+    const p = isWin ? spawn('tracert', ['-d', '-w', '900', '-h', '25', h.host], { windowsHide: true }) : spawn('traceroute', ['-n', '-q', '3', '-w', '1', '-m', '25', h.host]);
+    let out = ''; const kill = setTimeout(() => { try { p.kill(); } catch { } }, 70000);
+    p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);
+    p.on('error', e => { clearTimeout(kill); res({ ok: false, error: isWin ? e.message : 'Нет программы traceroute' }); });
+    p.on('close', () => {
+      clearTimeout(kill);
+      const hops = [];
+      for (const l of out.split(/\r?\n/)) {
+        const m = l.match(/^\s*(\d+)\s+(.*)$/); if (!m) continue;
+        const ms = [...m[2].matchAll(/(<?\d+(?:[.,]\d+)?)\s*(?:ms|мс)/gi)].map(x => parseFloat(x[1].replace('<', '').replace(',', '.')));
+        const ip = (m[2].match(/(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:]+)\s*$/i) || m[2].match(/(\d{1,3}(?:\.\d{1,3}){3})/) || [])[1] || '';
+        hops.push({ n: +m[1], ip, ms: ms.length ? Math.min(...ms) : null, country: ip ? (isPrivateIp(ip) ? 'LAN' : (() => { try { return geoCountry(ip); } catch { return ''; } })()) : '' });
+      }
+      res({ ok: hops.length > 0, hops, error: hops.length ? '' : 'Маршрут не получен' });
+    });
+  }));
+  // check-host.net: TCP-подключение к серверу с узлов в разных странах (IP сервера уходит на check-host.net — окно предупреждает)
+  ipcMain.handle('net:checkhost', async (_e, sid, port) => {
+    const h = sessHost(sid); if (!h) return { ok: false, error: 'У сессии нет адреса' };
+    const { net } = require('electron');
+    const target = `${h.host.includes(':') ? '[' + h.host + ']' : h.host}:${parseInt(port, 10) || h.port}`;
+    const get = async u => { const r = await net.fetch(u, { headers: { Accept: 'application/json' } }); if (!r.ok) throw new Error('check-host.net ответил ' + r.status); return r.json(); };
+    try {
+      const start = await get('https://check-host.net/check-tcp?host=' + encodeURIComponent(target) + '&max_nodes=60');
+      if (!start.ok || !start.request_id) return { ok: false, error: 'check-host.net не принял проверку' };
+      const nodes = start.nodes || {};
+      let result = {};
+      for (let i = 0; i < 12; i++) {
+        await new Promise(r => setTimeout(r, 2000));
+        result = await get('https://check-host.net/check-result/' + start.request_id);
+        if (Object.values(result).every(v => v !== null)) break;
+      }
+      const list = Object.entries(nodes).map(([id, info]) => {
+        const r = result[id];
+        let ok = null, ms = null, err = '';
+        if (Array.isArray(r) && r.length) { const x = r[0]; if (x && typeof x === 'object' && !Array.isArray(x)) { if (x.time != null) { ok = true; ms = Math.round(x.time * 1000); } else { ok = false; err = x.error || 'нет ответа'; } } }
+        else if (r === null || r === undefined) err = 'не успел';
+        return { id, cc: String(info[0] || '').toUpperCase(), country: info[1], city: info[2], ok, ms, err };
+      });
+      return { ok: true, list, link: start.permanent_link, target: (h.s.hidden ? '' : target) };
+    } catch (e) { return { ok: false, error: 'Нет связи с check-host.net: ' + e.message }; }
+  });
+
   // ===== RDP во вкладке =====
   // mstsc запускается с файлом .rdp (размер под вкладку), окно встраивается в APEX Term (SetParent)
   // и двигается вместе с вкладкой. Если встроить не вышло — остаётся обычным окном.
