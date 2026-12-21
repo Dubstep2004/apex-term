@@ -60,7 +60,7 @@ async function boot() {
     api.onOpenSession(id => { const x = S.sessions.find(y => y.id === id); if (x) openSession(x); });
     APP = await api.appInfo();
     // проверка обновлений ставится первой — что бы ни случилось дальше, плашка «Вышла новая версия» появится
-    if (set().checkUpdates !== false) setTimeout(() => checkUpdates(true), 4000);
+    if (set().checkUpdates !== false) setTimeout(() => checkUpdates(true), 1500);
     try { if (set().lastSeenVersion !== APP.version) { const first = !set().lastSeenVersion; await saveSettings({ lastSeenVersion: APP.version }); if (!first) openSettings('news'); } } catch (e) { console.error(e); }
   }
 }

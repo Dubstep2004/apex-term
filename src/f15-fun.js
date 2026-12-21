@@ -272,10 +272,18 @@ checkUpdates = async function (silent) {
   try { r = await _checkUpd15(silent); } catch (e) { r = { ok: false, error: String(e) }; }
   if (r && r.ok && r.latest && cmpVer(r.latest, APP.version) > 0) { if ((set().lastUpd || {}).latest !== r.latest) saveSettings({ lastUpd: { latest: r.latest, url: r.url, page: r.page, size: r.size || 0, digest: r.digest || '' } }).catch(() => { }); }
   else if (r && r.ok && set().lastUpd) saveSettings({ lastUpd: null }).catch(() => { });
-  if (silent && (!r || !r.ok)) { checkUpdates.fails = (checkUpdates.fails || 0) + 1; if (checkUpdates.fails <= 2) setTimeout(() => checkUpdates(true), checkUpdates.fails === 1 ? 120000 : 900000); }
-  else checkUpdates.fails = 0;
+  if (r && r.ok) { checkUpdates.okAt = Date.now(); checkUpdates.fails = 0; clearTimeout(checkUpdates.retry); }
+  else if (silent) {
+    // сеть или VPN после запуска Windows поднимаются не сразу — пробуем ещё через 20 с, 1, 2, 5 и 15 минут
+    const n = checkUpdates.fails = (checkUpdates.fails || 0) + 1, wait = [20, 60, 120, 300, 900][n - 1];
+    if (wait) { clearTimeout(checkUpdates.retry); checkUpdates.retry = setTimeout(() => checkUpdates(true), wait * 1000); }
+  }
   return r;
 };
+// если удачной проверки ещё не было — проверить, когда появилась сеть или окно снова стало активным
+const updRetryNow = () => { if (S && !S.locked && APP && set().checkUpdates !== false && !checkUpdates.okAt && !checkUpdates.busy) { checkUpdates.busy = true; checkUpdates(true).finally(() => { checkUpdates.busy = false; }); } };
+window.addEventListener('online', () => setTimeout(updRetryNow, 3000));
+window.addEventListener('focus', () => setTimeout(updRetryNow, 500));
 function showCachedUpdate() {
   const u = set().lastUpd;
   if (!u || !u.latest || !APP || !APP.version || cmpVer(u.latest, APP.version) <= 0 || set().checkUpdates === false) return;
@@ -287,6 +295,10 @@ function showCachedUpdate() {
 const _boot15 = boot;
 boot = async function () {
   await _boot15();
-  if (S && !S.locked) { XP.render(); seasonalEvent(); try { showCachedUpdate(); } catch { } }
+  if (S && !S.locked) {
+    // 1.5.11: проверка обновлений при запуске могла остаться выключенной — тогда плашка появлялась только в настройках. Включаем один раз.
+    if (!set().updMigr15) { const was = set().checkUpdates; try { await saveSettings({ updMigr15: true, checkUpdates: true }); if (was === false && APP) setTimeout(() => checkUpdates(true), 1500); } catch { } }
+    XP.render(); seasonalEvent(); try { showCachedUpdate(); } catch { }
+  }
 };
 boot();
