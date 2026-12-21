@@ -65,6 +65,10 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
+      - name: Проверка, что все файлы попали в сборку
+        if: steps.ver.outputs.skip == 'false'
+        run: node scripts/verify-package.js dist/win-unpacked/resources/app.asar
+
       - name: Самопроверка на Windows (локальный терминал, Hello, RDP, WSL, COM)
         if: steps.ver.outputs.skip == 'false'
         continue-on-error: true

@@ -33,6 +33,7 @@
     "asar": true,
     "files": [
       "main.js",
+      "main14.js",
       "preload.js",
       "src/**",
       "build/icon.png",
