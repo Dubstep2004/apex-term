@@ -149,6 +149,8 @@ try { if (localStorage.getItem('apex-privacy')) document.documentElement.classLi
 // ================= СЕЙФ ПАРОЛЕЙ =================
 const VKIND = { password: ['🔑', 'Пароль'], key: ['🗝', 'Ключ / сертификат'], token: ['🎫', 'Токен / API-ключ'], note: ['📝', 'Секретная заметка'] };
 async function openVault() {
+  // вход в «Сейф паролей» — только по паролю сейфа (для подключения к серверам он не нужен)
+  try { await api.vaultGate(); } catch { return; }
   let q = '';
   const listBox = h('div', { class: 'vlist' });
   const render = async () => {
@@ -171,6 +173,7 @@ async function openVault() {
   toolDialog('🔐 Сейф паролей и ключей', h('div', { class: 'p14bar' }, search, h('span', { class: 'grow' }), h('button', { class: 'btn ok', onclick: () => vaultEdit({}, render) }, '＋ Добавить'), h('button', { class: 'btn', onclick: () => toolPassgen() }, '🎲 Генератор')),
     h('p', { class: 'hint small left' }, S.hasMaster ? '🔒 Защищено мастер-паролем.' : '⚠ Мастер-пароль не задан — сейф зашифрован только средствами Windows. Рекомендуем задать: Настройки → Защита.'), listBox);
   render();
+  $('#dlgTool').addEventListener('closed', () => api.vaultClosed().catch(() => { }), { once: true });
 }
 window.vaultEdit = function (v, after) {
   const title = h('input', { value: v.title || '', placeholder: 'например: Панель 3x-ui Германия' }), login = h('input', { value: v.login || '', placeholder: 'логин / email' }), url = h('input', { value: v.url || '', placeholder: 'https://…' });
@@ -648,14 +651,13 @@ function vaultUnlock(confirmOnly) {
     const hs = await api.helloStatus().catch(() => ({}));
     const inp = h('input', { type: 'password', placeholder: 'пароль сейфа', class: 'vaultpw' }), err = h('div', { class: 'vaulterr' });
     let done = false;
-    const rem = h('input', { type: 'checkbox', checked: true });
-    const fin = async ok => { if (done) return; done = true; d.remove(); vaultDlg = null; if (ok && rem.checked) { const r = await api.autoVaultEnable().catch(e => ({ error: e.message })); if (!r.ok) toast(r.error || 'Не удалось запомнить', 5000); } if (ok && !confirmOnly) { S = await api.getStore(); renderTree(); renderRecent(); toast('🔓 Сейф открыт'); } res(ok); };
+    const fin = async ok => { if (done) return; done = true; d.remove(); vaultDlg = null; if (ok && !confirmOnly) { S = await api.getStore(); renderTree(); renderRecent(); toast('🔓 Сейф открыт'); } res(ok); };
     const go = async () => { err.textContent = 'Проверка…'; const r = confirmOnly ? await api.vaultConfirm(inp.value) : await api.unlock(inp.value); if (r.ok) return fin(true); err.textContent = r.error + (r.fails > 2 ? ' — подождите перед следующей попыткой' : ''); inp.select(); };
     const d = h('div', { class: 'modal show', style: 'z-index:90' }, h('div', { class: 'dlg vaultdlg' },
-      h('div', { class: 'vaulthead' }, h('i', { class: 'ico ico-vault vaultico' }), h('div', {}, h('b', {}, confirmOnly ? 'Показать пароль из сейфа' : 'Сейф закрыт'), h('div', { class: 'dim small' }, confirmOnly ? 'Чтобы посмотреть или скопировать пароль, введите пароль сейфа. Для подключения к серверам он не нужен.' : 'IP-адреса, логины и пароли серверов зашифрованы. Введите пароль сейфа — он нужен один раз, пока программа открыта.'))),
-      h('div', { class: 'dlgbody' }, inp, confirmOnly ? null : h('label', { class: 'vaultrem', title: 'Пароль сейфа будет нужен только чтобы посмотреть пароли в «Сейфе паролей»' }, rem, ' Больше не спрашивать при подключении на этом компьютере'), err),
-      h('div', { class: 'dlgfoot' }, hs.enabled && !confirmOnly ? h('button', { class: 'btn', onclick: async () => { err.textContent = 'Подтвердите в окне Windows Hello…'; const r = await api.helloUnlock(); if (r.ok) fin(true); else err.textContent = r.error; } }, '🪟 Windows Hello') : null,
-        h('button', { class: 'btn ok', onclick: go }, confirmOnly ? '👁 Показать' : '🔓 Открыть сейф'), h('button', { class: 'btn', onclick: () => fin(false) }, 'Отмена'))));
+      h('div', { class: 'vaulthead' }, h('i', { class: 'ico ico-vault vaultico' }), h('div', {}, h('b', {}, confirmOnly ? 'Вход в сейф паролей' : 'Сейф закрыт'), h('div', { class: 'dim small' }, confirmOnly ? 'Введите пароль сейфа. Для подключения к серверам он не нужен.' : 'Введите пароль сейфа последний раз на этом компьютере — дальше он будет нужен только для входа в «Сейф паролей», а к серверам программа будет подключаться без него.'))),
+      h('div', { class: 'dlgbody' }, inp, err),
+      h('div', { class: 'dlgfoot' }, hs.enabled ? h('button', { class: 'btn', onclick: async () => { err.textContent = 'Подтвердите в окне Windows Hello…'; const r = await api.helloUnlock(); if (r.ok) fin(true); else err.textContent = r.error; } }, '🪟 Windows Hello') : null,
+        h('button', { class: 'btn ok', onclick: go }, confirmOnly ? '🔓 Войти' : '🔓 Открыть сейф'), h('button', { class: 'btn', onclick: () => fin(false) }, 'Отмена'))));
     inp.onkeydown = e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') fin(false); };
     document.body.append(d); setTimeout(() => inp.focus(), 50);
   });

@@ -78,7 +78,7 @@ function lockVault() {
     x.hidden = true;
   }
   if (store.knownHostsSec) store.knownHosts = {};
-  masterKey = null; vaultAuto = false;
+  masterKey = null; vaultOkUntil = 0;
   send('app:locked', lockMode());
 }
 function saveStore(s) {
@@ -108,7 +108,15 @@ let store;
 
 // ---------- шифрование ----------
 // Пароли серверов: AES-256-GCM ключом из мастер-пароля (scrypt), поверх — шифрование Windows (DPAPI).
-let vaultAuto = false;          // сейф открыт сам (без пароля) — показ паролей из сейфа требует подтверждения
+// Пароль сейфа нужен только для входа в «Сейф паролей». Для подключения к серверам ключ сейфа хранится
+// под защитой Windows (DPAPI) для этой учётной записи — IP, логины и пароли на диске остаются зашифрованы.
+let vaultOkUntil = 0;           // до этого времени «Сейф паролей» открыт без повторного пароля
+const vaultAskOnConnect = () => !!(store && store.settings.askVault);
+function rememberKey() {
+  if (!masterKey || !hasMaster() || vaultAskOnConnect()) return;
+  try { if (!safeStorage.isEncryptionAvailable()) return; store.settings.autoVault = safeStorage.encryptString(masterKey.toString('base64')).toString('base64'); saveStore(store); } catch { }
+}
+const VAULT_GATED = new Set(['vault:gate', 'vault:reveal', 'vault:copy', 'vault:sessionSecret', 'vault:save', 'vault:delete']);
 let masterKey = null;           // ключ в памяти только после разблокировки
 let failCount = 0;
 const hasMaster = () => !!(store && store.master && store.master.salt);
@@ -269,7 +277,7 @@ ipcMain.handle = (ch, fn) => _handle(ch, async (...a) => {
   if (OWNED.has(ch) && typeof a[1] === 'string' && a[0] && a[0].sender) tabOwner.set(a[1], a[0].sender);
   if (!OPEN.has(ch) && isLocked()) throw new Error('Приложение заблокировано');
   if (NEED_VAULT.has(ch) && vaultLocked() && !autoVaultOpen()) throw new Error('VAULT_LOCKED');
-  if ((ch === 'vault:reveal' || ch === 'vault:copy') && vaultAuto) throw new Error('VAULT_CONFIRM');
+  if (VAULT_GATED.has(ch) && hasMaster() && Date.now() > vaultOkUntil) throw new Error('VAULT_CONFIRM');
   if (NEED_VAULT.has(ch) && m15ctx.touchVault) m15ctx.touchVault();
   return fn(...a);
 });
@@ -976,7 +984,7 @@ ipcMain.handle('master:unlock', async (_e, pw) => {
   if (failCount > 2) await sleep(Math.min(30000, 1000 * 2 ** (failCount - 2))); // защита от перебора
   const key = checkMaster(pw || '');
   if (!key) { failCount++; return { ok: false, error: 'Неверный мастер-пароль', fails: failCount }; }
-  failCount = 0; masterKey = key; vaultAuto = false; hydrateVault();
+  failCount = 0; masterKey = key; vaultOkUntil = Date.now() + 10 * 60000; hydrateVault(); rememberKey();
   autoStartTunnels();
   return { ok: true };
 });
@@ -992,7 +1000,7 @@ ipcMain.handle('master:set', async (_e, oldPw, newPw) => {
   if (rw) master.recovery = rw; else { const n = newRecovery(key); master.recovery = n.rec; code = n.code; }
   if (store.settings.hello && safeStorage.isEncryptionAvailable()) store.settings.hello = safeStorage.encryptString(key.toString('base64')).toString('base64');
   if (store.settings.autoVault && safeStorage.isEncryptionAvailable()) store.settings.autoVault = safeStorage.encryptString(key.toString('base64')).toString('base64');
-  masterKey = key; saveStore(store);
+  masterKey = key; saveStore(store); rememberKey(); vaultOkUntil = Date.now() + 10 * 60000;
   return { ok: true, recoveryCode: code };
 });
 ipcMain.handle('master:remove', async (_e, pw) => {
@@ -1027,7 +1035,7 @@ ipcMain.handle('recovery:use', async (_e, code, newPw) => {
   master.recovery = rewrapRecovery(key, nk, rec) || newRecovery(nk).rec;
   if (store.settings.hello && safeStorage.isEncryptionAvailable()) store.settings.hello = safeStorage.encryptString(nk.toString('base64')).toString('base64');
   if (store.settings.autoVault && safeStorage.isEncryptionAvailable()) store.settings.autoVault = safeStorage.encryptString(nk.toString('base64')).toString('base64');
-  masterKey = nk; saveStore(store); autoStartTunnels();
+  masterKey = nk; saveStore(store); rememberKey(); autoStartTunnels();
   return { ok: true };
 });
 // крайний случай: нет ни пароля, ни ключа — сбросить сейф. Названия сессий остаются,
@@ -1314,7 +1322,7 @@ ipcMain.handle('hello:unlock', async () => {
   try {
     const key = Buffer.from(safeStorage.decryptString(Buffer.from(store.settings.hello, 'base64')), 'base64');
     if (aesDec(key, store.master.check) !== 'apex-ok') throw new Error();
-    masterKey = key; failCount = 0; hydrateVault(); autoStartTunnels();
+    masterKey = key; failCount = 0; hydrateVault(); rememberKey(); vaultOkUntil = Date.now() + 10 * 60000; autoStartTunnels();
     return { ok: true };
   } catch { delete store.settings.hello; saveStore(store); return { ok: false, error: 'Ключ Windows Hello устарел — войдите паролем и включите Hello заново' }; }
 });
@@ -1327,13 +1335,14 @@ function autoVaultOpen(silent) {
     if (!safeStorage.isEncryptionAvailable()) return false;
     const key = Buffer.from(safeStorage.decryptString(Buffer.from(store.settings.autoVault, 'base64')), 'base64');
     if (aesDec(key, store.master.check) !== 'apex-ok') throw new Error();
-    masterKey = key; failCount = 0; hydrateVault(); vaultAuto = true;
+    masterKey = key; failCount = 0; hydrateVault();
     if (!silent) { autoStartTunnels(); send('vault:opened'); }
     return true;
   } catch { delete store.settings.autoVault; try { saveStore(store); } catch { } return false; }
 }
 ipcMain.handle('autovault:enable', () => {
   if (!hasMaster() || !masterKey) return { ok: false, error: 'Сначала откройте сейф паролем' };
+  store.settings.askVault = false;
   if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'Шифрование Windows недоступно' };
   store.settings.autoVault = safeStorage.encryptString(masterKey.toString('base64')).toString('base64');
   saveStore(store);
@@ -1344,10 +1353,13 @@ ipcMain.handle('vault:confirm', async (_e, pw) => {
   if (failCount > 2) await sleep(Math.min(30000, 1000 * 2 ** (failCount - 2)));
   const key = checkMaster(pw || '');
   if (!key) { failCount++; return { ok: false, error: 'Неверный пароль сейфа', fails: failCount }; }
-  failCount = 0; vaultAuto = false; return { ok: true };
+  if (!masterKey) { masterKey = key; hydrateVault(); rememberKey(); }
+  failCount = 0; vaultOkUntil = Date.now() + 10 * 60000; return { ok: true };
 });
+ipcMain.handle('vault:gate', () => ({ ok: true }));
+ipcMain.handle('vault:closed', () => { vaultOkUntil = 0; return { ok: true }; });
 ipcMain.handle('autovault:try', () => ({ ok: !vaultLocked() || autoVaultOpen() }));
-ipcMain.handle('autovault:disable', () => { delete store.settings.autoVault; saveStore(store); return { ok: true }; });
+ipcMain.handle('autovault:disable', () => { delete store.settings.autoVault; store.settings.askVault = true; saveStore(store); return { ok: true }; });
 ipcMain.handle('autovault:status', () => ({ enabled: !!(store && store.settings.autoVault) }));
 ipcMain.handle('hello:status', () => ({ enabled: !!(store && store.settings.hello), platform: process.platform }));
 
