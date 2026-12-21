@@ -765,3 +765,12 @@ span.flag.lan{display:inline-flex;width:18px;justify-content:center;margin-right
 .vchk.ok .vci{background:rgba(61,220,132,.18);color:#3ddc84}.vchk.no .vci{background:rgba(229,72,77,.2);color:#ff8a8f}
 canvas.livehome{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
 #view-home>*:not(canvas){position:relative;z-index:1}
+
+/* 1.5.4: окно настроек всегда помещается в экран — кнопки «Сохранить/Отмена» видны при любом размере окна и масштабе */
+#dlgSettings .dlg{height:min(860px,94vh);max-height:94vh}
+#dlgSettings .dlgtitle,#dlgSettings .settabs,#dlgSettings .dlgfoot{flex:none}
+#dlgSettings .setbody{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
+#dlgSettings .settabs{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:thin}
+#dlgSettings .dlgfoot{position:relative;z-index:2;background:var(--bg2);border-top:1px solid var(--line)}
+.dlg{min-height:0}.dlg>.dlgbody{min-height:0}
+#dlgSettings .settabs::-webkit-scrollbar{height:4px}#dlgSettings .settabs::-webkit-scrollbar-button{display:none}#dlgSettings .settabs::-webkit-scrollbar-thumb{background:var(--line);border-radius:2px}
