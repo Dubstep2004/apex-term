@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('api', {
   unlock: inv('master:unlock'),
   setMaster: inv('master:set'),
   removeMaster: inv('master:remove'),
+  recoveryNew: inv('recovery:new'), recoveryUse: inv('recovery:use'), vaultReset: inv('vault:reset'),
   lock: inv('master:lock'),
 
   connect: inv('ssh:connect'),

@@ -196,8 +196,14 @@ const BUILD = {
         h('div', { class: 'line' }, h('span', {}, 'Защита паролем'), mState),
         Hint('В сейфе зашифрованы IP-адреса, логины, пароли и ключи всех серверов, а также записи сейфа паролей (AES-256 + шифрование Windows). Пока сейф закрыт, в списке видны только названия серверов.'),
         Row(Btn(S.hasMaster ? 'Сменить пароль сейфа' : 'Задать пароль сейфа', () => openMaster('set')), S.hasMaster ? Btn('Отключить', () => openMaster('remove')) : null),
-        F('select', 'security.lockMode', 'Когда спрашивать пароль', { options: [['vault', 'Только для сейфа — программа открывается без пароля'], ['app', 'При запуске программы (и для сейфа)']] }),
-        Hint('«Только для сейфа»: программа открывается сразу, а пароль сейфа спросит один раз — при первом подключении к серверу. Кнопка «Блокировка» закрывает сейф.'),
+        S.hasMaster ? h('div', { class: 'line' }, h('span', {}, '🗝 Ключ восстановления'), h('span', {}, S.recovery ? '✅ создан' : '⚠ не создан'),
+          Btn(S.recovery ? 'Создать новый' : 'Создать', async () => {
+            if (S.recovery && !confirm('Старый ключ восстановления перестанет работать. Создать новый?')) return;
+            const r = await api.recoveryNew(); if (!r.ok) return toast(r.error);
+            await showRecoveryCode(r.code); S = await api.getStore(); setTab('security'); })) : null,
+        S.hasMaster ? Hint('Ключ восстановления нужен, если забудете пароль сейфа: на экране ввода пароля нажмите «Забыли пароль?».') : null,
+        F('select', 'security.lockMode', 'Пароль при запуске программы', { options: [['vault', 'Выключен — программа открывается сразу, пароль только для сейфа'], ['app', 'Включён — пароль при запуске программы и для сейфа']] }),
+        Hint('Если выключен — программа открывается сразу, а пароль сейфа спросит один раз, при первом подключении к серверу. Пароль сейфа нужен всегда. Кнопка «Блокировка» закрывает сейф.'),
         F('select', 'autoLock', 'Автоблокировка при простое', { num: true, options: [['0', 'Выкл'], ['5', '5 минут'], ['15', '15 минут'], ['30', '30 минут'], ['60', '1 час']] }),
         F('check', 'lockOnMinimize', 'Блокировать при сворачивании окна')),
       G('🪟 Windows Hello (PIN, отпечаток, лицо)',
@@ -313,6 +319,7 @@ $('#mOk').onclick = async () => {
   }
   if (!r.ok) return $('#mErr').textContent = r.error;
   S = await api.getStore(); armAutoLock();
+  if (r.recoveryCode) { $('#dlgMaster').classList.remove('show'); await showRecoveryCode(r.recoveryCode); S = await api.getStore(); }
   if (masterMode === 'remove') await api.helloDisable();
   $('#dlgMaster').classList.remove('show');
   if ($('#dlgSettings').classList.contains('show')) setTab('security');

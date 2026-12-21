@@ -567,3 +567,14 @@ body.noanim *,body.noanim *::before,body.noanim *::after{animation:none!importan
 .hkbtn{display:block;width:100%;margin:6px 0;padding:9px!important;text-align:center}
 .hkinfo{display:block;margin:8px auto}.hkmore{background:var(--bg3);border-radius:8px;padding:10px;margin:6px 0;font-size:12px}.hkmore code{display:block;word-break:break-all;margin:2px 0 6px}
 .hknote{margin:14px 0 4px}
+.rcdlg{width:560px}.rcico{font-size:34px}
+.rccode{font:600 22px/1.4 'Cascadia Mono',Consolas,monospace;letter-spacing:1px;text-align:center;padding:16px;border-radius:10px;background:var(--bg3);border:1px dashed var(--accent);user-select:all;word-break:break-all}
+.rcbtns{justify-content:center;gap:8px;margin:12px 0}
+.rcwarn{background:rgba(245,197,66,.12);border-left:3px solid #f5c542;padding:8px 10px;border-radius:6px;font-size:12.5px;line-height:1.5}
+.rcchk{display:flex;align-items:center;gap:8px;margin-top:8px}
+.rcdlg input:not([type=checkbox]){display:block;width:100%;margin:6px 0}.rcinput{font-family:'Cascadia Mono',Consolas,monospace;text-transform:uppercase;letter-spacing:1px}
+.rctabs{margin-bottom:12px;display:flex;gap:6px}.btn.wide{width:100%;margin-top:8px;padding:9px}
+.btn.danger{background:#c0392b;color:#fff;border-color:#c0392b}
+.linkbtn{background:none;border:0;color:var(--accent);cursor:pointer;font-size:12.5px;text-decoration:underline;padding:4px;margin-top:6px}
+#lock .forgot{color:#cfe0ff}
+.rctabs .chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}

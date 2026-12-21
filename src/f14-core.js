@@ -722,3 +722,80 @@ window.hostKeyChanged = function (id, p) {
   d.addEventListener('keydown', e => { if (e.key === 'Escape') fin(false); });
   document.body.append(d);
 };
+
+// ================= Ключ восстановления и «Забыли пароль?» =================
+window.showRecoveryCode = function (code) {
+  return new Promise(res => {
+    const ok = h('button', { class: 'btn ok', disabled: true, onclick: () => { d.remove(); res(); } }, 'Готово');
+    const chk = h('input', { type: 'checkbox', onchange: () => { ok.disabled = !chk.checked; } });
+    const d = h('div', { class: 'modal show', style: 'z-index:259' }, h('div', { class: 'dlg rcdlg' },
+      h('div', { class: 'vaulthead' }, h('span', { class: 'rcico' }, '🗝'), h('div', {}, h('b', {}, 'Ключ восстановления'),
+        h('div', { class: 'dim small' }, 'Если забудете пароль сейфа, этим ключом можно задать новый пароль — без потери серверов и паролей.'))),
+      h('div', { class: 'dlgbody' },
+        h('div', { class: 'rccode' }, code),
+        h('div', { class: 'row rcbtns' },
+          h('button', { class: 'btn', onclick: () => { api.clipWrite(code); toast('Ключ скопирован'); } }, '⎘ Копировать'),
+          h('button', { class: 'btn', onclick: async () => { const r = await api.localSaveFile('', `APEX Term — ключ восстановления сейфа\r\n\r\n${code}\r\n\r\nСоздан: ${new Date().toLocaleString()}\r\nХраните отдельно от компьютера (флешка, бумага, телефон).\r\n`); if (r.ok) toast('Сохранено: ' + r.path, 4000); } }, '💾 Сохранить в файл')),
+        h('p', { class: 'rcwarn' }, '⚠ Ключ показывается только сейчас. Запишите его на бумагу или сохраните на флешку. Без пароля и без этого ключа открыть сейф невозможно — даже разработчику.'),
+        h('label', { class: 'rcchk' }, chk, ' Я записал(а) ключ в надёжное место')),
+      h('div', { class: 'dlgfoot' }, ok)));
+    document.body.append(d); if (window.i18nApply) i18nApply(d);
+  });
+};
+
+window.forgotPassword = function () {
+  return new Promise(res => {
+    let done = false; const fin = ok => { if (done) return; done = true; d.remove(); res(ok); };
+    const code = h('input', { placeholder: 'XXXX-XXXX-XXXX-XXXX-XXXX-XXXX', class: 'rcinput', spellcheck: false });
+    const p1 = h('input', { type: 'password', placeholder: 'новый пароль сейфа (от 6 символов)' });
+    const p2 = h('input', { type: 'password', placeholder: 'повторите новый пароль' });
+    const err = h('div', { class: 'vaulterr' }), err2 = h('div', { class: 'vaulterr' });
+    const word = h('input', { placeholder: 'СБРОСИТЬ' });
+    const byKey = h('div', {},
+      h('p', { class: 'dim small' }, 'Введите ключ восстановления, который программа показала при создании пароля (24 буквы и цифры, дефисы можно не писать).'),
+      code, p1, p2, err,
+      h('button', { class: 'btn ok wide', onclick: async () => {
+        if (p1.value !== p2.value) return err.textContent = 'Пароли не совпадают';
+        err.textContent = 'Проверка…';
+        const r = await api.recoveryUse(code.value, p1.value);
+        if (!r.ok) return err.textContent = r.error + (r.fails > 2 ? ' — подождите перед следующей попыткой' : '');
+        toast('🔓 Новый пароль сейфа задан, все данные на месте', 4500); fin(true);
+      } }, '🔓 Восстановить и задать новый пароль'));
+    const byReset = h('div', { hidden: true },
+      h('p', { class: 'rcwarn' }, '⚠ Если нет ни пароля, ни ключа восстановления, сейф можно только сбросить. Названия сессий, папки и настройки останутся, но IP-адреса, логины, пароли серверов и записи сейфа будут удалены — их придётся ввести заново.'),
+      h('p', { class: 'dim small' }, 'Для подтверждения напишите слово СБРОСИТЬ:'), word, err2,
+      h('button', { class: 'btn danger wide', onclick: async () => {
+        const r = await api.vaultReset(word.value);
+        if (!r.ok) return err2.textContent = r.error;
+        toast('Сейф сброшен. Задайте новый пароль в Настройках → Защита', 5000); fin(true);
+      } }, '🗑 Сбросить сейф'));
+    const tab = (on) => { byKey.hidden = on !== 0; byReset.hidden = on !== 1; t0.classList.toggle('on', on === 0); t1.classList.toggle('on', on === 1); };
+    const t0 = h('button', { class: 'chip on', onclick: () => tab(0) }, '🗝 По ключу восстановления');
+    const t1 = h('button', { class: 'chip', onclick: () => tab(1) }, '🗑 Нет ключа — сбросить сейф');
+    const d = h('div', { class: 'modal show', style: 'z-index:260' }, h('div', { class: 'dlg rcdlg' },
+      h('div', { class: 'dlgtitle' }, 'Забыли пароль сейфа?', h('button', { class: 'x', onclick: () => fin(false) }, '✕')),
+      h('div', { class: 'dlgbody' }, h('div', { class: 'chips rctabs' }, t0, t1), byKey, byReset)));
+    d.addEventListener('keydown', e => { if (e.key === 'Escape') fin(false); });
+    document.body.append(d); if (window.i18nApply) i18nApply(d); setTimeout(() => code.focus(), 50);
+  });
+};
+
+// ссылка «Забыли пароль?» на экране блокировки
+(() => {
+  const box = document.querySelector('#lock .lockbox'); if (!box) return;
+  const a = h('button', { class: 'linkbtn forgot', onclick: async () => {
+    const ok = await forgotPassword(); if (!ok) return;
+    $('#lock').classList.remove('show'); await boot(); focusActive();
+  } }, 'Забыли пароль?');
+  box.append(a);
+})();
+// и в окне «Сейф закрыт»
+new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) {
+  const dlg = n.querySelector && n.querySelector('.vaultdlg'); if (!dlg || dlg.querySelector('.forgot')) continue;
+  const err = dlg.querySelector('.vaulterr');
+  err.after(h('button', { class: 'linkbtn forgot', onclick: async () => {
+    const ok = await forgotPassword(); if (!ok) return;
+    S = await api.getStore(); renderTree(); renderRecent();
+    const st = await api.vaultState(); if (!st.locked) [...dlg.querySelectorAll('.btn')].find(b => b.textContent.includes('Отмена'))?.click();
+  } }, 'Забыли пароль?'));
+} }).observe(document.body, { childList: true });

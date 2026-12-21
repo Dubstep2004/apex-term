@@ -1,6 +1,12 @@
 // Английский язык интерфейса. Русский — основной: строки переводятся «на лету» по словарю.
 (function () {
   const D = {
+    'Забыли пароль?': 'Forgot password?', 'Забыли пароль сейфа?': 'Forgot the vault password?', 'Ключ восстановления': 'Recovery key',
+    '⎘ Копировать': '⎘ Copy', '💾 Сохранить в файл': '💾 Save to file', 'Готово': 'Done', '🗝 По ключу восстановления': '🗝 With recovery key',
+    '🗑 Нет ключа — сбросить сейф': '🗑 No key — reset vault', '🔓 Восстановить и задать новый пароль': '🔓 Recover and set a new password', '🗑 Сбросить сейф': '🗑 Reset vault',
+    'Пароль при запуске программы': 'Password at app startup', '🗝 Ключ восстановления': '🗝 Recovery key',
+    'Выключен — программа открывается сразу, пароль только для сейфа': 'Off — the app opens right away, password only for the vault',
+    'Включён — пароль при запуске программы и для сейфа': 'On — password at startup and for the vault',
     'Сейф закрыт': 'Vault is locked', '🔓 Открыть сейф': '🔓 Unlock vault', 'Отмена': 'Cancel', '🔒 Закрыть сейф': '🔒 Lock vault',
     '🔑 Записи': '🔑 Entries', '🗑 Удалить APEX Term…': '🗑 Uninstall APEX Term…', 'Подробнее…': 'More info…',
     'Внимание: ключ сервера изменился': 'Warning: the server host key has changed',

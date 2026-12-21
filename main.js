@@ -148,9 +148,9 @@ const isLocked = () => vaultLocked() && lockMode() === 'app';
 
 // В интерфейс уходят сессии без паролей
 function publicStore() {
-  if (isLocked()) return { locked: true, hasMaster: true };
+  if (isLocked()) return { locked: true, hasMaster: true, recovery: !!store.master.recovery };
   return {
-    hasMaster: hasMaster(), vaultLocked: vaultLocked(), lockMode: lockMode(),
+    hasMaster: hasMaster(), vaultLocked: vaultLocked(), lockMode: lockMode(), recovery: !!(hasMaster() && store.master.recovery),
     folders: store.folders,
     settings: store.settings,
     sessions: store.sessions.map(s => {
@@ -253,7 +253,7 @@ function registerHotkey() {
 ipcMain.on('hotkey:update', registerHotkey);
 
 // все операции, кроме разблокировки, запрещены пока приложение заблокировано
-const OPEN = new Set(['store:get', 'master:unlock', 'hello:unlock', 'hello:status', 'app:info', 'vault:state']);
+const OPEN = new Set(['store:get', 'master:unlock', 'hello:unlock', 'hello:status', 'app:info', 'vault:state', 'recovery:use', 'vault:reset']);
 const _handle = ipcMain.handle.bind(ipcMain);
 // эти действия требуют открытого сейфа (IP, логины, пароли)
 const NEED_VAULT = new Set(['ssh:connect', 'telnet:connect', 'rdp:open', 'vnc:open', 'session:spawn', 'fs:open', 'tunnel:start', 'tunnel:save', 'session:save',
@@ -926,6 +926,21 @@ function checkMaster(pw) {
   try { const key = kdf(pw, store.master.salt); return aesDec(key, store.master.check) === 'apex-ok' ? key : null; } catch { return null; }
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+// ---------- ключ восстановления (если забыли мастер-пароль) ----------
+// Код показывается один раз. Ключ из кода (scrypt) хранит копию ключа сейфа, а сам ключ кода
+// хранится зашифрованным ключом сейфа — так при смене пароля код остаётся прежним.
+const RC_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/I/g, '1');
+function newRecovery(key) {
+  const raw = Array.from(crypto.randomBytes(24), b => RC_ABC[b % 32]).join('');
+  const code = raw.match(/.{4}/g).join('-');
+  const salt = crypto.randomBytes(16).toString('base64'), rkey = kdf(normCode(code), salt);
+  return { code, rec: { salt, wrap: aesEnc(rkey, key.toString('base64')), kenc: aesEnc(key, rkey.toString('base64')), at: Date.now() } };
+}
+function rewrapRecovery(oldKey, newKey, rec) {
+  try { const rkey = Buffer.from(aesDec(oldKey, rec.kenc), 'base64'); return { ...rec, wrap: aesEnc(rkey, newKey.toString('base64')), kenc: aesEnc(newKey, rkey.toString('base64')) }; }
+  catch { return null; }
+}
 
 ipcMain.handle('master:unlock', async (_e, pw) => {
   if (!hasMaster()) return { ok: true };
@@ -940,10 +955,15 @@ ipcMain.handle('master:set', async (_e, oldPw, newPw) => {
   if (!newPw || newPw.length < 6) return { ok: false, error: 'Минимум 6 символов' };
   let oldKey = null;
   if (hasMaster()) { oldKey = checkMaster(oldPw || ''); if (!oldKey) { await sleep(1000); return { ok: false, error: 'Текущий мастер-пароль неверный' }; } if (!masterKey) { masterKey = oldKey; hydrateVault(); } }
+  const oldRec = store.master && store.master.recovery;
   const { master, key } = makeMaster(newPw);
   reencryptAll(oldKey, key, master);
+  let code = null;
+  const rw = oldRec && oldKey ? rewrapRecovery(oldKey, key, oldRec) : null;
+  if (rw) master.recovery = rw; else { const n = newRecovery(key); master.recovery = n.rec; code = n.code; }
+  if (store.settings.hello && safeStorage.isEncryptionAvailable()) store.settings.hello = safeStorage.encryptString(key.toString('base64')).toString('base64');
   masterKey = key; saveStore(store);
-  return { ok: true };
+  return { ok: true, recoveryCode: code };
 });
 ipcMain.handle('master:remove', async (_e, pw) => {
   if (!hasMaster()) return { ok: true };
@@ -954,7 +974,42 @@ ipcMain.handle('master:remove', async (_e, pw) => {
   delete store.master; masterKey = null; saveStore(store);
   return { ok: true };
 });
-ipcMain.handle('vault:state', () => ({ hasMaster: hasMaster(), locked: vaultLocked(), mode: lockMode() }));
+ipcMain.handle('vault:state', () => ({ hasMaster: hasMaster(), locked: vaultLocked(), mode: lockMode(), recovery: !!(hasMaster() && store.master.recovery) }));
+// новый ключ восстановления (старый перестаёт работать) — только при открытом сейфе
+ipcMain.handle('recovery:new', () => {
+  if (!hasMaster() || !masterKey) return { ok: false, error: 'Сначала откройте сейф' };
+  const n = newRecovery(masterKey); store.master.recovery = n.rec; saveStore(store);
+  return { ok: true, code: n.code };
+});
+// «Забыли пароль?» — вход по ключу восстановления и новый мастер-пароль
+ipcMain.handle('recovery:use', async (_e, code, newPw) => {
+  if (!hasMaster()) return { ok: false, error: 'Мастер-пароль не задан' };
+  const rec = store.master.recovery;
+  if (!rec) return { ok: false, error: 'Ключ восстановления не создавался. Можно только сбросить сейф.' };
+  if (!newPw || newPw.length < 6) return { ok: false, error: 'Новый пароль — минимум 6 символов' };
+  if (failCount > 2) await sleep(Math.min(30000, 1000 * 2 ** (failCount - 2)));
+  let key = null;
+  try { key = Buffer.from(aesDec(kdf(normCode(code), rec.salt), rec.wrap), 'base64'); if (aesDec(key, store.master.check) !== 'apex-ok') key = null; } catch { key = null; }
+  if (!key) { failCount++; return { ok: false, error: 'Неверный ключ восстановления', fails: failCount }; }
+  failCount = 0; masterKey = key; hydrateVault();
+  const { master, key: nk } = makeMaster(newPw);
+  reencryptAll(key, nk, master);
+  master.recovery = rewrapRecovery(key, nk, rec) || newRecovery(nk).rec;
+  if (store.settings.hello && safeStorage.isEncryptionAvailable()) store.settings.hello = safeStorage.encryptString(nk.toString('base64')).toString('base64');
+  masterKey = nk; saveStore(store); autoStartTunnels();
+  return { ok: true };
+});
+// крайний случай: нет ни пароля, ни ключа — сбросить сейф. Названия сессий остаются,
+// а IP, логины, пароли и записи сейфа удаляются (расшифровать их без пароля невозможно).
+ipcMain.handle('vault:reset', async (_e, confirmWord) => {
+  if (!hasMaster()) return { ok: false, error: 'Сейф не защищён паролем' };
+  if (String(confirmWord || '').trim().toUpperCase() !== 'СБРОСИТЬ') return { ok: false, error: 'Введите слово СБРОСИТЬ' };
+  for (const x of store.sessions) { delete x.sec; delete x.hidden; for (const k of SECRET_FIELDS) x[k] = ''; x.password = ''; x.passphrase = ''; }
+  store.vault = []; store.knownHosts = {}; delete store.knownHostsSec;
+  delete store.master; delete store.settings.hello; masterKey = null; failCount = 0;
+  saveStore(store);
+  return { ok: true };
+});
 ipcMain.handle('vault:sessionSecret', (_e, id) => { const x = store.sessions.find(v => v.id === id); return x ? { host: x.host, user: x.user, port: x.port, password: dec(x.password), keyPath: x.keyPath } : null; });
 ipcMain.handle('master:lock', () => {
   if (!hasMaster()) return { ok: false, error: 'Сначала задайте мастер-пароль в настройках' };
