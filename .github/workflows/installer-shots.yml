@@ -34,7 +34,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase origin main
-          mkdir -p docs/installer && rm -f docs/installer/*.png && cp shots/*.png docs/installer/
-          git add docs/installer
+          mkdir -p docs/installer && mkdir -p docs/installer/raw && cp shots/*.png docs/installer/raw/
+          git add docs/installer/raw
           git commit -m "Скриншоты установщика [skip ci]" || echo "без изменений"
           git push origin HEAD:main

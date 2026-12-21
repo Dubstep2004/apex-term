@@ -111,6 +111,20 @@
 2. Запустите установщик: выберите папку — ярлыки на рабочем столе и в меню «Пуск» создадутся сами.
 3. Если появится синее окно SmartScreen: **Подробнее → Выполнить в любом случае** (у программы нет платной цифровой подписи).
 
+<details open>
+<summary><b>Как выглядит установка</b></summary>
+<br>
+<div align="center">
+
+| 1. Лицензия | 2. Для кого установить | 3. Папка |
+|:---:|:---:|:---:|
+| <img src="docs/installer/1-licenziya.png" width="290"> | <img src="docs/installer/2-dlya-kogo.png" width="290"> | <img src="docs/installer/3-papka.png" width="290"> |
+| **4. Установка** | **5. Готово** | **6. Первый запуск** |
+| <img src="docs/installer/4-ustanovka.png" width="290"> | <img src="docs/installer/5-gotovo.png" width="290"> | <img src="docs/installer/6-zapusk-v-windows.png" width="290"> |
+
+</div>
+</details>
+
 ### Перенос сессий из MobaXterm
 В MobaXterm: правый клик по **User sessions → Export sessions** → сохраните `.mxtsessions`.
 В APEX Term: кнопка **Импорт** → выберите файл. Папки и названия перенесутся, пароли программа спросит при первом входе.
