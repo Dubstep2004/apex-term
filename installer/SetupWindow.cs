@@ -93,6 +93,7 @@ namespace ApexSetup
         CancellationTokenSource cts;
         bool busy, paused;
         public string PackageUrlOverride;
+        bool noAnim;
 
         Border root; ContentControl page; StackPanel stepsPanel;
         readonly string[] steps = { "Добро пожаловать", "Лицензия", "Папка и ярлыки", "Установка", "Готово" };
@@ -220,6 +221,7 @@ namespace ApexSetup
             step = s; RenderSteps();
             UIElement p = s == 0 ? Welcome() : s == 1 ? License() : s == 2 ? Folder() : s == 3 ? ProgressPage() : DonePage();
             page.Content = p;
+            if (noAnim) { ((UIElement)page).BeginAnimation(OpacityProperty, null); page.Opacity = 1; return; }
             var fade = new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220));
             ((UIElement)page).BeginAnimation(OpacityProperty, fade);
         }
@@ -449,13 +451,16 @@ namespace ApexSetup
         public void SaveShots(string dir)
         {
             Directory.CreateDirectory(dir);
+            noAnim = true;
             void Snap(string name)
             {
-                UpdateLayout(); root.UpdateLayout();
-                var w = (int)root.ActualWidth + 40; var hgt = (int)root.ActualHeight + 40;
-                var rtb = new RenderTargetBitmap(w * 2, hgt * 2, 192, 192, PixelFormats.Pbgra32);
+                UpdateLayout();
+                var w = (int)Math.Ceiling(ActualWidth); var hgt = (int)Math.Ceiling(ActualHeight);
+                var win = new RenderTargetBitmap(w * 2, hgt * 2, 192, 192, PixelFormats.Pbgra32);
+                win.Render(this);
                 var dv = new DrawingVisual();
-                using (var dc = dv.RenderOpen()) { dc.DrawRectangle(B("#0B1020"), null, new Rect(0, 0, w, hgt)); dc.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top }, null, new Rect(20, 20, root.ActualWidth, root.ActualHeight)); }
+                using (var dc = dv.RenderOpen()) { dc.DrawRectangle(B("#0B1020"), null, new Rect(0, 0, w, hgt)); dc.DrawImage(win, new Rect(0, 0, w, hgt)); }
+                var rtb = new RenderTargetBitmap(w * 2, hgt * 2, 192, 192, PixelFormats.Pbgra32);
                 rtb.Render(dv);
                 var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(rtb));
                 using (var f = File.Create(System.IO.Path.Combine(dir, name + ".png"))) enc.Save(f);
