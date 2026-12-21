@@ -639,29 +639,30 @@ $('#updNews').onclick = () => updInfo && showReleaseNotes(updInfo);
 
 // ================= СЕЙФ: пароль только для сейфа =================
 let vaultDlg = null;
-function vaultUnlock() {
+function vaultUnlock(confirmOnly) {
   if (vaultDlg) return vaultDlg;
   vaultDlg = new Promise(async res => {
     // сейф может открываться сам на этом компьютере (Настройки → Безопасность)
-    const a = await api.autoVaultTry().catch(() => ({}));
+    const a = confirmOnly ? null : await api.autoVaultTry().catch(() => ({}));
     if (a && a.ok) { vaultDlg = null; S = await api.getStore(); renderTree(); renderRecent(); return res(true); }
     const hs = await api.helloStatus().catch(() => ({}));
     const inp = h('input', { type: 'password', placeholder: 'пароль сейфа', class: 'vaultpw' }), err = h('div', { class: 'vaulterr' });
     let done = false;
-    const rem = h('input', { type: 'checkbox' });
-    const fin = async ok => { if (done) return; done = true; d.remove(); vaultDlg = null; if (ok && rem.checked) { const r = await api.autoVaultEnable().catch(e => ({ error: e.message })); if (!r.ok) toast(r.error || 'Не удалось запомнить', 5000); } if (ok) { S = await api.getStore(); renderTree(); renderRecent(); toast('🔓 Сейф открыт'); } res(ok); };
-    const go = async () => { err.textContent = 'Проверка…'; const r = await api.unlock(inp.value); if (r.ok) return fin(true); err.textContent = r.error + (r.fails > 2 ? ' — подождите перед следующей попыткой' : ''); inp.select(); };
+    const rem = h('input', { type: 'checkbox', checked: true });
+    const fin = async ok => { if (done) return; done = true; d.remove(); vaultDlg = null; if (ok && rem.checked) { const r = await api.autoVaultEnable().catch(e => ({ error: e.message })); if (!r.ok) toast(r.error || 'Не удалось запомнить', 5000); } if (ok && !confirmOnly) { S = await api.getStore(); renderTree(); renderRecent(); toast('🔓 Сейф открыт'); } res(ok); };
+    const go = async () => { err.textContent = 'Проверка…'; const r = confirmOnly ? await api.vaultConfirm(inp.value) : await api.unlock(inp.value); if (r.ok) return fin(true); err.textContent = r.error + (r.fails > 2 ? ' — подождите перед следующей попыткой' : ''); inp.select(); };
     const d = h('div', { class: 'modal show', style: 'z-index:90' }, h('div', { class: 'dlg vaultdlg' },
-      h('div', { class: 'vaulthead' }, h('i', { class: 'ico ico-vault vaultico' }), h('div', {}, h('b', {}, 'Сейф закрыт'), h('div', { class: 'dim small' }, 'IP-адреса, логины и пароли серверов зашифрованы. Введите пароль сейфа — он нужен один раз, пока программа открыта.'))),
-      h('div', { class: 'dlgbody' }, inp, h('label', { class: 'vaultrem' }, rem, ' Больше не спрашивать на этом компьютере'), err),
-      h('div', { class: 'dlgfoot' }, hs.enabled ? h('button', { class: 'btn', onclick: async () => { err.textContent = 'Подтвердите в окне Windows Hello…'; const r = await api.helloUnlock(); if (r.ok) fin(true); else err.textContent = r.error; } }, '🪟 Windows Hello') : null,
-        h('button', { class: 'btn ok', onclick: go }, '🔓 Открыть сейф'), h('button', { class: 'btn', onclick: () => fin(false) }, 'Отмена'))));
+      h('div', { class: 'vaulthead' }, h('i', { class: 'ico ico-vault vaultico' }), h('div', {}, h('b', {}, confirmOnly ? 'Показать пароль из сейфа' : 'Сейф закрыт'), h('div', { class: 'dim small' }, confirmOnly ? 'Чтобы посмотреть или скопировать пароль, введите пароль сейфа. Для подключения к серверам он не нужен.' : 'IP-адреса, логины и пароли серверов зашифрованы. Введите пароль сейфа — он нужен один раз, пока программа открыта.'))),
+      h('div', { class: 'dlgbody' }, inp, confirmOnly ? null : h('label', { class: 'vaultrem', title: 'Пароль сейфа будет нужен только чтобы посмотреть пароли в «Сейфе паролей»' }, rem, ' Больше не спрашивать при подключении на этом компьютере'), err),
+      h('div', { class: 'dlgfoot' }, hs.enabled && !confirmOnly ? h('button', { class: 'btn', onclick: async () => { err.textContent = 'Подтвердите в окне Windows Hello…'; const r = await api.helloUnlock(); if (r.ok) fin(true); else err.textContent = r.error; } }, '🪟 Windows Hello') : null,
+        h('button', { class: 'btn ok', onclick: go }, confirmOnly ? '👁 Показать' : '🔓 Открыть сейф'), h('button', { class: 'btn', onclick: () => fin(false) }, 'Отмена'))));
     inp.onkeydown = e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') fin(false); };
     document.body.append(d); setTimeout(() => inp.focus(), 50);
   });
   return vaultDlg;
 }
 window.vaultUnlock = vaultUnlock;
+window.addEventListener('apex-vault-confirm', async () => { const ok = await vaultUnlock(true); window.dispatchEvent(new CustomEvent('apex-vault-confirmed', { detail: ok })); });
 window.addEventListener('apex-vault-needed', async () => { const ok = await vaultUnlock(); window.dispatchEvent(new CustomEvent('apex-vault-result', { detail: ok })); });
 api.onVaultOpened(async () => { S = await api.getStore(); renderTree(); renderRecent(); });
 window.onVaultLocked = async () => { S = await api.getStore(); renderTree(); renderRecent(); toast('🔒 Сейф закрыт: IP, логины и пароли скрыты', 3500); };

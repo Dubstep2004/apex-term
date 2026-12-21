@@ -6,9 +6,16 @@ const askVault = () => vaultWait || (vaultWait = new Promise(res => {
   window.addEventListener('apex-vault-result', h);
   window.dispatchEvent(new CustomEvent('apex-vault-needed'));
 }));
+let confWait = null;
+const askConfirm = () => confWait || (confWait = new Promise(res => {
+  const h = e => { window.removeEventListener('apex-vault-confirmed', h); confWait = null; res(!!(e && e.detail)); };
+  window.addEventListener('apex-vault-confirmed', h);
+  window.dispatchEvent(new CustomEvent('apex-vault-confirm'));
+}));
 const inv = (ch) => async (...a) => {
   try { return await ipcRenderer.invoke(ch, ...a); }
   catch (e) {
+    if (/VAULT_CONFIRM/.test(String(e && e.message))) { if (await askConfirm()) return ipcRenderer.invoke(ch, ...a); throw new Error('Пароль не подтверждён'); }
     if (/VAULT_LOCKED/.test(String(e && e.message))) { if (await askVault()) return ipcRenderer.invoke(ch, ...a); throw new Error('Сейф закрыт — действие отменено'); }
     throw e;
   }
@@ -91,7 +98,7 @@ contextBridge.exposeInMainWorld('api', {
   helloEnable: inv('hello:enable'),
   helloDisable: inv('hello:disable'),
   helloUnlock: inv('hello:unlock'),
-  helloStatus: inv('hello:status'), autoVaultStatus: inv('autovault:status'), autoVaultEnable: inv('autovault:enable'), autoVaultDisable: inv('autovault:disable'), autoVaultTry: inv('autovault:try'), onVaultOpened: on('vault:opened'),
+  helloStatus: inv('hello:status'), autoVaultStatus: inv('autovault:status'), autoVaultEnable: inv('autovault:enable'), autoVaultDisable: inv('autovault:disable'), autoVaultTry: inv('autovault:try'), vaultConfirm: inv('vault:confirm'), onVaultOpened: on('vault:opened'),
   toolPing: inv('tool:ping'),
   toolTrace: inv('tool:trace'),
   toolDns: inv('tool:dns'),
