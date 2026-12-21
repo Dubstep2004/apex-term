@@ -45,12 +45,6 @@
           "arch": [
             "x64"
           ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
         }
       ],
       "signAndEditExecutable": true
@@ -78,9 +72,6 @@
       "deleteAppDataOnUninstall": false,
       "artifactName": "APEX-Term-Setup-${version}.exe",
       "uninstallDisplayName": "APEX Term ${version}"
-    },
-    "portable": {
-      "artifactName": "APEX-Term-Portable-${version}.exe"
     }
   },
   "repository": {

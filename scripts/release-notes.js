@@ -27,10 +27,7 @@ out.push('<p align="center">\n' + counts.map(([t, n]) => counter(CHANGELOG_TAGS[
 out.push('## 🆕 Что нового\n');
 for (const t of order) for (const [tt, text] of rel.items) if (tt === t) out.push(`${badge(CHANGELOG_TAGS[t].label, CHANGELOG_TAGS[t].color)} ${text}  `);
 out.push('\n## ⬇️ Скачать\n');
-out.push('| Файл | Для чего |');
-out.push('|---|---|');
-out.push(`| **APEX-Term-Setup-${ver}.exe** | Установщик: ярлыки, меню «Пуск», удаление через «Приложения» |`);
-out.push(`| **APEX-Term-Portable-${ver}.exe** | Без установки — просто запустить |`);
+out.push(`**APEX-Term-Setup-${ver}.exe** — установщик: выбор папки, ярлыки на рабочем столе и в меню «Пуск», удаление через «Приложения». Обновление ставится поверх, сессии и пароли сохраняются.`);
 out.push('\n> Windows может показать окно SmartScreen, потому что у программы нет цифровой подписи: **Подробнее → Выполнить в любом случае**.');
 const prev = CHANGELOG[CHANGELOG.indexOf(rel) + 1];
 if (prev) out.push(`\n**Все изменения:** https://github.com/${repo}/compare/v${prev.v}...v${ver}`);
