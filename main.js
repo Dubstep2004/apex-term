@@ -158,7 +158,7 @@ function publicStore() {
     folders: store.folders,
     settings: Object.fromEntries(Object.entries(store.settings).filter(([k]) => !PRIVATE_SETTINGS.includes(k))),
     sessions: store.sessions.map(s => {
-      const { password, passphrase, sec, countryFor, ...rest } = s;
+      const { password, passphrase, sec, ...rest } = s;
       return { ...rest, hasPassword: !!password };
     })
   };
@@ -329,7 +329,6 @@ ipcMain.handle('session:save', (_e, s) => {
     password: existing ? existing.password : '',
     passphrase: existing ? existing.passphrase : ''
   };
-  if (s.osId) { rec.osId = String(s.osId).replace(/[^\w.-]/g, '').slice(0, 24); rec.osName = String(s.osName || '').slice(0, 80); rec.osAt = String(s.osAt || '').slice(0, 10); }
   if (s.password !== undefined && s.password !== null) rec.password = s.password === '' ? '' : enc(s.password);
   if (s.clearPassword) rec.password = '';
   if (s.passphrase) rec.passphrase = enc(s.passphrase);

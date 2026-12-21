@@ -1,8 +1,8 @@
-// APEX Term 1.5 — главный процесс: вкладка в отдельном окне, синхронизация сессий,
-// автозакрытие сейфа, масштаб и стиль Windows 11, значок-статус на панели задач,
+// APEX Term 1.5 — главный процесс: синхронизация сессий,
+// автозакрытие сейфа, масштаб и стиль Windows 11,
 // RDP внутри вкладки, одноразовые коды 2FA (TOTP) и отчёт об ошибке.
 'use strict';
-const { app, BrowserWindow, nativeImage, safeStorage, dialog, shell, clipboard } = require('electron');
+const { app, BrowserWindow, safeStorage, dialog, shell, clipboard } = require('electron');
 const os = require('os');
 const path = require('path');
 const fs = require('fs');
@@ -51,124 +51,22 @@ function scrub(text) {
     .replace(/C:\\Users\\[^\\\s]+/gi, 'C:\\Users\\USER').replace(/\/home\/[^/\s]+/g, '/home/USER');
 }
 
-// ---------- страна по IP (база DB-IP Lite, CC BY 4.0 — без интернета) ----------
-let GEO = null;
-function geoLoad() {
-  if (GEO) return GEO;
-  const buf = require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, 'build', 'geo', 'geo.bin.gz')));
-  const hl = buf.readUInt32LE(0), head = JSON.parse(buf.slice(4, 4 + hl).toString());
-  let o = 4 + hl;
-  const v4 = new Uint32Array(head.n4); for (let i = 0; i < head.n4; i++, o += 4) v4[i] = buf.readUInt32LE(o);
-  const k4 = buf.slice(o, o + head.n4); o += head.n4;
-  const v6 = new BigUint64Array(head.n6); for (let i = 0; i < head.n6; i++, o += 8) v6[i] = buf.readBigUInt64LE(o);
-  const k6 = buf.slice(o, o + head.n6);
-  return (GEO = { codes: head.codes, v4, k4, v6, k6, src: head.src });
-}
-function bsearch(arr, x) { let lo = 0, hi = arr.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) { r = m; lo = m + 1; } else hi = m - 1; } return r; }
-function geoCountry(ip) {
-  const g = geoLoad();
-  const m4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
-  let code = '';
-  if (m4) { const n = ((+m4[1] << 24) >>> 0) + (+m4[2] << 16) + (+m4[3] << 8) + +m4[4]; const i = bsearch(g.v4, n); code = i >= 0 ? g.codes[g.k4[i]] : ''; }
-  else if (ip.includes(':')) {
-    let [h, t] = ip.split('%')[0].split('::'); const hp = h ? h.split(':') : [], tp = t !== undefined ? (t ? t.split(':') : []) : null;
-    const full = tp ? [...hp, ...Array(Math.max(0, 8 - hp.length - tp.length)).fill('0'), ...tp] : hp;
-    const x = full.slice(0, 4).reduce((a, p) => (a << 16n) | BigInt(parseInt(p || '0', 16) || 0), 0n);
-    const i = bsearch(g.v6, x); code = i >= 0 ? g.codes[g.k6[i]] : '';
-  }
-  return code && code !== '--' && code !== 'ZZ' ? code : '';
-}
-const isPrivateIp = ip => /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(ip);
-async function hostCountry(host) {
-  host = String(host || '').trim().replace(/^\[|\]$/g, '');
-  if (!host) return '';
-  let ip = host;
-  if (!/^[\d.]+$/.test(host) && !host.includes(':')) {
-    try { ip = (await Promise.race([require('dns').promises.lookup(host), new Promise((_, rej) => setTimeout(() => rej(new Error('dns')), 3000))])).address; } catch { return ''; }
-  }
-  if (isPrivateIp(ip)) return 'LAN';
-  try { return geoCountry(ip); } catch { return ''; }
-}
-
-// ---------- страна по названию сессии: «#1 Германия», «Нода Финляндии», «DE-2», «🇩🇪 node» ----------
-// Базы «IP → страна» часто ошибаются у хостингов: IP зарегистрирован в одной стране, а сервер стоит в другой.
-// Если страна написана в названии — это надёжнее.
-let NAME_RX = null;
-function nameRx() {
-  if (NAME_RX) return NAME_RX;
-  const list = [];
-  const add = (word, code) => { word = String(word || '').toLowerCase().replace(/ё/g, 'е').trim(); if (word.length >= 3) list.push([word, code]); };
-  const ru = new Intl.DisplayNames(['ru'], { type: 'region' }), en = new Intl.DisplayNames(['en'], { type: 'region' });
-  let allowed = null; try { allowed = new Set(geoLoad().codes); } catch { }
-  for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
-    const c = String.fromCharCode(a, b);
-    if (allowed && !allowed.has(c)) continue; // только настоящие страны (без ГДР, СССР, Евросоюза…)
-    let r = '', e = ''; try { r = ru.of(c); e = en.of(c); } catch { }
-    if (r && r !== c) add(r, c); if (e && e !== c) add(e, c);
-  }
-  for (const [w, c] of Object.entries({ 'сша': 'US', 'usa': 'US', 'америка': 'US', 'штаты': 'US', 'англия': 'GB', 'британия': 'GB', 'голландия': 'NL', 'holland': 'NL', 'рф': 'RU', 'оаэ': 'AE', 'uae': 'AE', 'эмираты': 'AE', 'корея': 'KR', 'гонконг': 'HK', 'тайвань': 'TW', 'чехия': 'CZ', 'молдавия': 'MD', 'белоруссия': 'BY', 'турция': 'TR', 'turkey': 'TR', 'сингапур': 'SG', 'швейцария': 'CH', 'финка': 'FI' })) list.push([w, c]);
-  list.sort((x, y) => y[0].length - x[0].length);
-  NAME_RX = list.map(([w, c]) => {
-    const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    // русские названия склоняются: «Германии», «Финляндией» — разрешаем другое окончание
-    const ru = /[а-я]/.test(w) && w.length >= 5 && /[аяуюиыое]$/.test(w);
-    const body = ru ? esc.slice(0, -1) + '[а-я]{0,3}' : esc + (/[а-я]/.test(w) ? '[а-я]{0,2}' : '');
-    return [new RegExp('(?:^|[^a-zа-я])' + body + '(?![a-zа-я])', 'i'), c];
-  });
-  return NAME_RX;
-}
-const CODE_STOP = new Set(['IT', 'AM', 'PM', 'TV', 'ID', 'IO', 'AI', 'MY', 'ME', 'NO', 'TO', 'IN', 'IS', 'AT', 'BE', 'SO', 'OR', 'AS', 'AN', 'GO', 'DO', 'MS', 'TG', 'BY', 'CO', 'PS', 'VG', 'SC', 'SA', 'ST', 'CC', 'CV', 'PR', 'SE']);
-function countryFromName(name) {
-  name = String(name || '');
-  // флаг-эмодзи 🇩🇪
-  const f = name.match(/([\u{1F1E6}-\u{1F1FF}])([\u{1F1E6}-\u{1F1FF}])/u);
-  if (f) return String.fromCharCode(f[1].codePointAt(0) - 0x1F1E6 + 65, f[2].codePointAt(0) - 0x1F1E6 + 65);
-  const low = name.toLowerCase().replace(/ё/g, 'е');
-  for (const [rx, c] of nameRx()) if (rx.test(low)) return c;
-  // «DE-1», «NL node», «[FI]» — только заглавные коды, кроме похожих на обычные слова
-  const ru = new Intl.DisplayNames(['en'], { type: 'region' });
-  let allowed = null; try { allowed = new Set(geoLoad().codes); } catch { }
-  for (const m of name.matchAll(/(?:^|[^A-Za-z])([A-Z]{2})(?![A-Za-z])/g)) { const c = m[1] === 'UK' ? 'GB' : m[1]; if (CODE_STOP.has(c) || (allowed && !allowed.has(c))) continue; try { const n = ru.of(c); if (n && n !== c) return c; } catch { } }
-  return '';
-}
-// уточнение через интернет (по желанию): ipinfo.io знает, где реально стоят серверы хостингов, точнее встроенной базы
-async function webCountry(ip) {
-  try {
-    const { net } = require('electron');
-    const r = await Promise.race([net.fetch('https://ipinfo.io/' + encodeURIComponent(ip) + '/country', { headers: { 'User-Agent': 'APEX-Term' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('t')), 6000))]);
-    if (!r.ok) return '';
-    const c = (await r.text()).trim().toUpperCase();
-    return /^[A-Z]{2}$/.test(c) ? c : '';
-  } catch { return ''; }
-}
-
 function init(ctx) {
   C = ctx;
   const { ipcMain, send } = ctx;
   const store = () => ctx.store();
   const set = () => store().settings;
 
-  // ===== вкладка в отдельном окне =====
-  ipcMain.handle('win:detach', (_e, payload) => {
-    const main = ctx.win();
-    const b = main ? main.getBounds() : { x: 80, y: 80, width: 1100, height: 720 };
-    const w = new BrowserWindow({
-      width: Math.round(b.width * 0.8), height: Math.round(b.height * 0.8), x: b.x + 40, y: b.y + 40, minWidth: 600, minHeight: 400,
-      backgroundColor: '#1e2430', title: 'APEX Term', icon: path.join(__dirname, 'build', 'icon.png'),
-      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, webviewTag: true }
-    });
-    ctx.extraWins.add(w);
-    const n = ctx.extraWins.size + Math.floor(Math.random() * 1000);
-    w.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { detach: Buffer.from(JSON.stringify(payload || {})).toString('base64'), wid: String(n) } });
-    w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
-    w.webContents.on('will-navigate', e => e.preventDefault());
-    const wc = w.webContents;
-    w.on('closed', () => {
-      ctx.extraWins.delete(w);
-      for (const [id, o] of ctx.tabOwner) if (o === wc) { ctx.closeConn(id); ctx.tabOwner.delete(id); }
-    });
-    return { ok: true };
-  });
+  // убрать данные флагов стран и значков системы, сохранённые прошлыми версиями (после загрузки хранилища)
+  app.whenReady().then(() => setImmediate(() => { try {
+    if (!store()) return;
+    const st = store(); let ch = false;
+    for (const x of st.sessions || []) for (const k of ['country', 'countrySrc', 'countryFor', 'countryManual', 'osId', 'osName', 'osAt']) if (k in x) { delete x[k]; ch = true; }
+    if ('geoKeyEnc' in st) { delete st.geoKeyEnc; ch = true; }
+    const d = st.settings && st.settings.display; if (d) for (const k of ['flags', 'flagsWeb', 'osBadges']) if (k in d) { delete d[k]; ch = true; }
+    const m = st.settings && st.settings.misc; if (m && 'badge' in m) { delete m.badge; ch = true; }
+    if (ch) ctx.saveStore(st);
+  } catch { } }));
 
   // ===== масштаб интерфейса и стиль Windows 11 =====
   const applyLook = w => {
@@ -181,15 +79,6 @@ function init(ctx) {
   };
   ipcMain.handle('win:look', e => { applyLook(BrowserWindow.fromWebContents(e.sender)); return { ok: true, mica: isWin && /^10\.0\.2[2-9]\d{3}/.test(os.release()) }; });
 
-  // ===== значок на панели задач: красная точка, если сервер не отвечает =====
-  ipcMain.on('app:badge', (_e, down, dataUrl) => {
-    const w = ctx.win(); if (!w || w.isDestroyed()) return;
-    try {
-      if (down > 0 && dataUrl) w.setOverlayIcon(nativeImage.createFromDataURL(dataUrl), `Не отвечает серверов: ${down}`);
-      else w.setOverlayIcon(null, '');
-    } catch { }
-    try { const t = ctx.tray(); if (t) t.setToolTip(down > 0 ? `APEX Term — не отвечает серверов: ${down}` : 'APEX Term'); } catch { }
-  });
   ipcMain.on('app:flash', () => { const w = ctx.win(); if (w && !w.isFocused()) try { w.flashFrame(true); } catch { } });
 
   // ===== автозакрытие сейфа без подключений =====
@@ -333,49 +222,6 @@ function init(ctx) {
   // ===== флаги стран по IP =====
   // метка «для какого адреса определена страна» — HMAC со своим секретом (секрет зашифрован как пароли),
   // чтобы по метке нельзя было подобрать IP, пока сейф закрыт
-  const geoKey = () => {
-    const st = store(); let k = '';
-    try { k = st.geoKeyEnc ? ctx.dec(st.geoKeyEnc) : ''; } catch { k = ''; }
-    if (!k) { k = crypto.randomBytes(16).toString('hex'); st.geoKeyEnc = ctx.enc(k); }
-    return k;
-  };
-  const hostTag = (h, key) => crypto.createHmac('sha256', key).update(String(h || '').trim().toLowerCase()).digest('hex').slice(0, 16);
-  let geoBusy = false;
-  ipcMain.handle('geo:fill', async (_e, force) => {
-    if (geoBusy || ctx.vaultLocked()) return { changed: 0 };
-    geoBusy = true; let changed = 0;
-    try {
-      const key = geoKey();
-      const web = !!((set().display || {}).flagsWeb);
-      for (const s of store().sessions) {
-        if (s.countryManual || ['file', 'shell', 'wsl', 'serial', 'browser', 's3'].includes(s.type)) continue;
-        const byName = countryFromName(s.name);
-        if (!s.host && !byName) continue;
-        const tag = hostTag((s.host || '') + '|' + (s.name || '') + '|' + (web ? 'w' : ''), key);
-        if (!force && s.countryFor === tag && s.country !== undefined) continue;
-        let c = byName, src = byName ? 'name' : '';
-        if (!c && s.host) {
-          c = await hostCountry(s.host); src = c ? 'ip' : '';
-          if (web && c && c !== 'LAN') { let ip = s.host; if (!/^[\d.:]+$/.test(ip)) { try { ip = (await require('dns').promises.lookup(ip)).address; } catch { ip = ''; } } const w = ip ? await webCountry(ip) : ''; if (w) { c = w; src = 'web'; } }
-          if (c === '' && !/^[\d.:]+$/.test(s.host) && s.countryFor === tag) continue; // DNS не ответил — оставим как было
-        }
-        if (s.country !== c || s.countrySrc !== src) changed++;
-        s.country = c; s.countrySrc = src; s.countryFor = tag;
-      }
-      if (changed) ctx.saveStore(store());
-    } finally { geoBusy = false; }
-    return { changed, store: changed ? ctx.publicStore() : null };
-  });
-  ipcMain.handle('geo:set', (_e, id, code) => {
-    const s = store().sessions.find(x => x.id === id); if (!s) return { ok: false };
-    if (code === 'auto') { delete s.countryManual; delete s.countryFor; delete s.countrySrc; }
-    else { s.country = /^([A-Z]{2}|LAN)$/.test(code) ? code : ''; s.countryManual = true; s.countrySrc = 'manual'; }
-    ctx.saveStore(store());
-    return { ok: true, store: ctx.publicStore() };
-  });
-  ipcMain.handle('geo:lookup', async (_e, host) => ({ country: await hostCountry(host) }));
-  ipcMain.handle('geo:info', () => { try { return { src: geoLoad().src }; } catch (e) { return { error: e.message }; } });
-
   // ===== сеть: пинг-серия, маршрут, доступность из разных стран =====
   const sessHost = sid => { const s = store().sessions.find(x => x.id === sid); return s && s.host ? { host: s.host.trim(), port: +s.port || 22, s } : null; };
   const tcpTime = (host, port, ms = 3000) => new Promise(res => { const t0 = process.hrtime.bigint(); const so = require('net').connect({ host, port }); const fin = v => { try { so.destroy(); } catch { } res(v); }; so.setTimeout(ms, () => fin(null)); so.on('connect', () => fin(Number(process.hrtime.bigint() - t0) / 1e6)); so.on('error', () => fin(null)); });
@@ -398,7 +244,7 @@ function init(ctx) {
         const m = l.match(/^\s*(\d+)\s+(.*)$/); if (!m) continue;
         const ms = [...m[2].matchAll(/(<?\d+(?:[.,]\d+)?)\s*(?:ms|мс)/gi)].map(x => parseFloat(x[1].replace('<', '').replace(',', '.')));
         const ip = (m[2].match(/(\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f]*:[0-9a-f:]+)\s*$/i) || m[2].match(/(\d{1,3}(?:\.\d{1,3}){3})/) || [])[1] || '';
-        hops.push({ n: +m[1], ip, ms: ms.length ? Math.min(...ms) : null, country: ip ? (isPrivateIp(ip) ? 'LAN' : (() => { try { return geoCountry(ip); } catch { return ''; } })()) : '' });
+        hops.push({ n: +m[1], ip, ms: ms.length ? Math.min(...ms) : null });
       }
       res({ ok: hops.length > 0, hops, error: hops.length ? '' : 'Маршрут не получен' });
     });
@@ -528,4 +374,4 @@ while ($true) {
   app.on('before-quit', () => { for (const r of rdps.values()) try { r.proc.kill(); } catch { } try { helper && helper.kill(); } catch { } });
 }
 
-module.exports = { init, totp, base32Decode, parseOtp, scrub, geoCountry, hostCountry, countryFromName };
+module.exports = { init, totp, base32Decode, parseOtp, scrub };

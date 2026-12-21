@@ -51,7 +51,6 @@ async function boot() {
   applyUI();
   renderTree(); renderRecent(); renderMacros(); applySidebarWidth();
   armAutoLock();
-  if (!boot.done && window.DETACH) { boot.done = true; APP = await api.appInfo(); return; } // отдельное окно: только своя вкладка
   if (!boot.done) {
     boot.done = true;
     const start = sub('misc').startTab || (set().restore ? 'restore' : 'home');
@@ -119,10 +118,8 @@ function renderTree() {
   bindFolderNode(root, '');
   tree.append(root);
   const q = ($('#quick').value || '').trim().toLowerCase();
-  const cf = window.COUNTRY_FILTER || '';
-  if (q || cf) {
-    const cn = s => window.countryWords ? countryWords(s.country) : '';
-    const found = S.sessions.filter(s => (!cf || s.country === cf) && (!q || [s.name, s.host, s.url, s.folder, s.note, cn(s)].join(' ').toLowerCase().includes(q)));
+  if (q) {
+    const found = S.sessions.filter(s => [s.name, s.host, s.url, s.folder, s.note].join(' ').toLowerCase().includes(q));
     if (!found.length) tree.append(h('div', { class: 'hint small' }, 'Ничего не найдено. Enter — подключиться к этому адресу.'));
     for (const s of found) tree.append(sessNode(s, 1, on));
     return fillFolderList();

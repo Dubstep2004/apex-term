@@ -613,7 +613,7 @@ html.mica #view-home{background:color-mix(in srgb,var(--bg) 70%,transparent)!imp
 #tip15.show{opacity:1;transform:none}
 #tip15 b{display:block;margin-bottom:2px;font-size:12.5px}
 #tip15 div{color:#aab4c5;line-height:1.4}
-#tip15 kbd,.favrow kbd,.hkall kbd{display:inline-block;margin-top:4px;padding:1px 6px;border:1px solid rgba(255,255,255,.2);border-bottom-width:2px;border-radius:4px;font:11px Consolas,monospace;background:rgba(255,255,255,.06)}
+#tip15 kbd,.hkall kbd{display:inline-block;margin-top:4px;padding:1px 6px;border:1px solid rgba(255,255,255,.2);border-bottom-width:2px;border-radius:4px;font:11px Consolas,monospace;background:rgba(255,255,255,.06)}
 
 /* терминал: подсказка об ошибке, таймер, перетаскивание, фон */
 .termwrap{position:relative}
@@ -632,18 +632,9 @@ html.mica #view-home{background:color-mix(in srgb,var(--bg) 70%,transparent)!imp
 .termwrap.hasbg .xterm{position:relative;z-index:1}
 
 /* значок ОС */
-.osb{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 3px;margin-left:5px;border-radius:4px;background:var(--osc);color:#fff;font:700 9.5px "Segoe UI",sans-serif;letter-spacing:-.2px;vertical-align:middle;box-shadow:inset 0 -1px 0 rgba(0,0,0,.25)}
-.tab .osb.tabosb{margin:0 4px 0 0;height:14px;min-width:14px;font-size:8.5px}
 
 /* панель «Избранное» */
 .railemo{font-size:15px;color:#ff6b81;line-height:1}
-#favBox{padding:6px;overflow:auto;height:100%;box-sizing:border-box}
-.favhead{font-size:11.5px;text-transform:uppercase;letter-spacing:.5px;color:var(--dim);margin:10px 4px 6px}
-.favrow{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:7px;cursor:default;background:var(--bg3);margin-bottom:4px}
-.favrow:hover{background:var(--panel)}
-.favrow .fnm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.favrow kbd{margin:0}
-.favrow.cmd{cursor:pointer}.favrow.cmd code{color:var(--dim);font:11px Consolas,monospace;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fdot{width:8px;height:8px;border-radius:50%;background:#666;flex:none}.fdot.up{background:#3ddc84}.fdot.down{background:#e5484d;box-shadow:0 0 6px #e5484d}
 
 /* сейф: коды 2FA */
@@ -700,28 +691,10 @@ canvas.tetris{border-radius:8px;border:1px solid var(--line)}
 .mc.up{transform:rotateY(180deg)}.mc.done .mf{background:rgba(61,220,132,.15);border-color:#3ddc84}
 
 /* отдельное окно: меньше лишнего */
-html.detached .tab.home{display:none}
 
 .hkall td:first-child{width:190px;white-space:nowrap}
 
 /* флаги стран (1.5.2) */
-img.flag{width:18px;height:13.5px;border-radius:2px;object-fit:cover;vertical-align:middle;margin-right:5px;box-shadow:0 0 0 1px rgba(0,0,0,.35);flex:none}
-span.flag.lan{display:inline-flex;width:18px;justify-content:center;margin-right:5px;color:var(--dim);font-size:13px}
-.tab img.flag.tabflag{width:16px;height:12px;margin-right:4px}
-#recent b img.flag{margin-right:6px}
-#countryBar{display:flex;align-items:center;gap:4px;padding:4px 6px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.cfbtn{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg3);color:var(--text);cursor:pointer;font-size:12px}
-.cfbtn.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 22%,var(--bg3))}
-.cfbtn img.flag{margin:0}.cfv{color:var(--dim);font-size:10px}
-.cfx{border:0;background:none;color:var(--dim);cursor:pointer;padding:2px 4px}
-.cfquick{display:flex;gap:2px;flex-wrap:wrap;margin-left:auto}
-.cfq{display:inline-flex;align-items:center;gap:2px;padding:2px 4px;border-radius:5px;border:1px solid transparent;background:none;cursor:pointer;color:var(--dim)}
-.cfq:hover{background:var(--bg3)}.cfq.on{border-color:var(--acc);background:var(--bg3)}
-.cfq img.flag{margin:0;width:16px;height:12px}.cfq small{font-size:10px}
-#cfMenu{position:fixed;z-index:150;max-height:60vh;overflow:auto;background:var(--bg2);border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
-.cfi{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:5px;cursor:pointer}
-.cfi:hover{background:var(--acc2)}.cfi.on{background:color-mix(in srgb,var(--acc) 25%,transparent)}
-.cfi small{color:var(--dim)}.cfi img.flag{margin:0}.cfg{width:18px;text-align:center}
 .cdq{display:block;width:100%;margin:8px 0}
 .cdlist{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px}
 

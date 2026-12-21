@@ -131,7 +131,7 @@ async function openBlockCheck(s) {
     else { verdict = '✅ Сервер доступен и из России, и из других стран.'; cls = 'good'; }
     out.append(h('div', { class: 'bcverdict ' + cls }, verdict),
       h('div', { class: 'bcsum' }, h('span', {}, `🇷🇺 Россия: ${ruOk} из ${ru.length}`), h('span', {}, `🌍 Другие страны: ${otOk} из ${other.length}`)),
-      h('div', { class: 'bcgrid' }, ...[...ru, ...other].map(x => h('div', { class: 'bcn ' + (x.ok ? 'ok' : x.ok === false ? 'no' : 'wait'), title: x.err || '' }, flagEl(x.cc) || h('span', {}, x.cc), h('span', { class: 'grow' }, `${x.city || x.country}`), h('b', {}, x.ok ? x.ms + ' мс' : x.ok === false ? '✘' : '…')))),
+      h('div', { class: 'bcgrid' }, ...[...ru, ...other].map(x => h('div', { class: 'bcn ' + (x.ok ? 'ok' : x.ok === false ? 'no' : 'wait'), title: x.err || '' }, h('span', { class: 'bcc' }, /^[A-Z]{2}$/i.test(x.cc || '') ? String.fromCodePoint(...[...x.cc.toUpperCase()].map(c => 0x1F1A5 + c.charCodeAt(0))) : (x.cc || '')), h('span', { class: 'grow' }, `${x.city || x.country}`), h('b', {}, x.ok ? x.ms + ' мс' : x.ok === false ? '✘' : '…')))),
       h('p', { class: 'hint small left' }, 'Проверяется TCP-подключение к порту. Блокировки по протоколу (когда IP доступен, но VPN режется) так не видны — для этого смотрите, работает ли сам VPN-клиент. ', r.link ? h('a', { href: '#', onclick: e => { e.preventDefault(); api.openUrl(r.link); } }, 'Отчёт на check-host.net') : null));
   };
   toolDialog('🚫 Проверка блокировок — ' + s.name,
@@ -190,7 +190,7 @@ function openSpeed() {
     route.innerHTML = '';
     if (!r.ok) return route.append(errBox(r.error));
     const max = Math.max(20, ...r.hops.map(x => x.ms || 0));
-    route.append(h('h4', {}, `Маршрут: ${r.hops.length} узлов`), h('div', { class: 'hops' }, ...r.hops.map(x => h('div', { class: 'hop' }, h('span', { class: 'hn' }, x.n), flagEl(x.country) || h('span', { class: 'hf' }), h('span', { class: 'hip pii' }, x.ip || '* * *'), h('span', { class: 'hbar' }, h('i', { style: `width:${x.ms != null ? Math.max(2, 100 * x.ms / max) : 0}%` })), h('b', {}, x.ms != null ? Math.round(x.ms) + ' мс' : '—')))));
+    route.append(h('h4', {}, `Маршрут: ${r.hops.length} узлов`), h('div', { class: 'hops' }, ...r.hops.map(x => h('div', { class: 'hop' }, h('span', { class: 'hn' }, x.n), h('span', { class: 'hip pii' }, x.ip || '* * *'), h('span', { class: 'hbar' }, h('i', { style: `width:${x.ms != null ? Math.max(2, 100 * x.ms / max) : 0}%` })), h('b', {}, x.ms != null ? Math.round(x.ms) + ' мс' : '—')))));
   };
   toolDialog('⚡ Скорость сервера и маршрут — ' + t.title, h('div', { class: 'p14bar' }, btn('⟳ Повторить тест', run, 'ok'), s ? btn('🗺 Показать маршрут до сервера', doRoute) : null), g, info, ping, route);
   $('#dlgTool .dlg').classList.add('xwide'); $('#dlgTool').addEventListener('closed', () => $('#dlgTool .dlg').classList.remove('xwide'), { once: true });

@@ -1,45 +1,10 @@
-// APEX Term 1.5 — окно и сервис: значок ОС, панель «Избранное», вкладка в отдельном окне,
-// красная точка на значке программы, масштаб и стиль Windows 11, подсказки на кнопках,
+// APEX Term 1.5 — окно и сервис: масштаб и стиль Windows 11, подсказки на кнопках,
 // все горячие клавиши, коды 2FA в сейфе, синхронизация, автозакрытие сейфа,
 // панели Swap и «Имя и время сервера», скачивание по ссылке на сервер, автоочистка корзины,
 // RDP во вкладке и отчёт об ошибке.
 'use strict';
 
-window.DETACH = (() => { try { const d = new URLSearchParams(location.search).get('detach'); return d ? JSON.parse(decodeURIComponent(escape(atob(d)))) : null; } catch { return null; } })();
-if (DETACH) document.documentElement.classList.add('detached');
 const Qs = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
-
-// ================= значок операционной системы сервера =================
-function osBadge(s, cls = '') {
-  if (!s || !s.osId || sub('display').osBadges === false) return null;
-  const o = L15.OS[s.osId] || L15.OS.linux;
-  return h('span', { class: 'osb ' + cls, style: `--osc:${o[1]}`, title: s.osName || o[0] }, o[2]);
-}
-const _renderTree15 = renderTree;
-renderTree = function () {
-  _renderTree15();
-  if (sub('display').osBadges === false) return;
-  $$('#tree .node[data-sid]').forEach(n => {
-    const s = S.sessions.find(x => x.id === n.dataset.sid); const b = osBadge(s);
-    if (b && !n.querySelector('.osb')) { const nm = n.querySelector('.nm'); if (nm) nm.after(b); }
-  });
-  renderFav();
-};
-async function detectOs(t) {
-  const s = t.session; if (!s || t.kind !== 'ssh') return;
-  const day = new Date().toISOString().slice(0, 10);
-  if (s.osId && s.osAt === day) return;
-  try {
-    const r = await api.srvExec(t.id, 'cat /etc/os-release 2>/dev/null || uname -s', { timeout: 8000 });
-    const os = L15.parseOsRelease(r.out || ''); if (!os) return;
-    const cur = S.sessions.find(x => x.id === s.id); if (!cur) return;
-    if (cur.osId === os.id && cur.osName === os.name && cur.osAt === day) return;
-    S = await api.saveSession({ ...cur, osId: os.id, osName: os.name, osAt: day, password: null });
-    t.session = S.sessions.find(x => x.id === s.id) || t.session;
-    renderTree();
-    const tb = t.tabEl && t.tabEl.querySelector('.tn'); if (tb && !t.tabEl.querySelector('.osb')) { const b = osBadge(t.session, 'tabosb'); if (b) tb.before(b); }
-  } catch { }
-}
 
 // ================= автоочистка корзины на сервере =================
 async function trashClean(t) {
@@ -49,88 +14,30 @@ async function trashClean(t) {
   api.srvExec(t.id, `T=$HOME/.apex-trash; [ -f "$T/.index" ] || exit 0; lim=$(( $(date +%s) - ${days} * 86400 )); : > "$T/.i3"; while IFS="|" read -r id p; do ts=\${id%%_*}; if [ "$ts" -lt "$lim" ] 2>/dev/null; then rm -rf "$T/$id"; else printf '%s|%s\\n' "$id" "$p" >> "$T/.i3"; fi; done < "$T/.index"; mv "$T/.i3" "$T/.index"`).catch(() => { });
 }
 
-// после подключения: значок ОС, корзина, опыт
+// после подключения: корзина, опыт
 const _setStatus15 = setStatus;
 setStatus = function (t, st) {
   const was = t.status;
   _setStatus15(t, st);
   if (st === 'on' && was !== 'on') {
-    if (t.kind === 'ssh') setTimeout(() => { detectOs(t); trashClean(t); }, 1500);
+    if (t.kind === 'ssh') setTimeout(() => trashClean(t), 1500);
     if (window.XP && t.session) XP.add('connect', t.session.id);
   }
 };
 
-// ================= панель «Избранное» слева =================
-(function addFavPane() {
-  const rail = $('#sideRail'); if (!rail || $('[data-pane="fav"]')) return;
-  const btn = h('button', { class: 'rail', 'data-pane': 'fav', title: 'Избранное: любимые серверы и команды' }, h('span', { class: 'railemo' }, '♥'));
-  rail.insertBefore(btn, rail.children[1]);
-  btn.onclick = () => showPane('fav');
-  $('#panes').append(h('div', { class: 'pane', id: 'pane-fav' }, h('div', { id: 'favBox' })));
-})();
-function renderFav() {
-  const box = $('#favBox'); if (!box || !S || S.locked) return;
-  box.innerHTML = '';
-  const favs = S.sessions.filter(s => s.fav).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }));
-  box.append(h('div', { class: 'favhead' }, '★ Избранные серверы'));
-  if (!favs.length) box.append(h('div', { class: 'hint small' }, 'Правый клик по сессии → «★ В избранное». Первые девять открываются по Ctrl+1…9.'));
-  favs.forEach((s, i) => {
-    const st = STATUS[s.id];
-    box.append(h('div', { class: 'favrow', title: 'Двойной клик — подключиться', ondblclick: () => openSession(s), oncontextmenu: e => menu(e, [{ label: '🔗 Подключиться', fn: () => openSession(s) }, { label: '☆ Убрать из избранного', fn: async () => { S = await api.saveSession({ ...s, fav: false, password: null }); renderTree(); } }]) },
-      h('span', { class: 'fdot ' + (typeof st === 'number' ? 'up' : st === false ? 'down' : '') }), iconEl(s.icon, sessIcon(s)), h('span', { class: 'fnm' }, s.name), osBadge(s), i < 9 ? h('kbd', {}, 'Ctrl+' + (i + 1)) : null,
-      h('button', { class: 'btn mini', onclick: () => openSession(s) }, '▶')));
-  });
-  const macros = (set().macros || []).slice(0, 10);
-  box.append(h('div', { class: 'favhead' }, '⌨ Быстрые команды'));
-  if (!macros.length) box.append(h('div', { class: 'hint small' }, 'Добавьте команды во вкладке «Команды».'));
-  macros.forEach(m => box.append(h('div', { class: 'favrow cmd', title: m.cmd, onclick: () => { const t = tabs.get(activeId); if (!t || !t.term || t.status !== 'on') return toast('Откройте подключённую вкладку'); api.write(t.id, m.cmd + '\r'); focusActive(); } }, h('span', { class: 'fnm' }, m.name), h('code', {}, m.cmd.slice(0, 28)))));
-  const recent = (set().recent || []).map(id => S.sessions.find(s => s.id === id)).filter(Boolean).slice(0, 5);
-  if (recent.length) { box.append(h('div', { class: 'favhead' }, '🕘 Недавние')); recent.forEach(s => box.append(h('div', { class: 'favrow', ondblclick: () => openSession(s) }, iconEl(s.icon, sessIcon(s)), h('span', { class: 'fnm' }, s.name), h('button', { class: 'btn mini', onclick: () => openSession(s) }, '▶')))); }
-}
-
-// ================= красная точка на значке программы, если сервер не отвечает =================
-let badgeN = -1; const wasDown = new Set(), wasUp = new Set();
-function badgeImg(n) {
-  const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');
-  g.fillStyle = '#e5484d'; g.beginPath(); g.arc(16, 16, 15, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#fff'; g.font = 'bold 20px Segoe UI, Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(n > 9 ? '9+' : String(n), 16, 17);
-  return c.toDataURL();
-}
+// ================= уведомление, если избранный сервер перестал отвечать =================
+const wasDown = new Set(), wasUp = new Set();
 const _applyDots15 = applyStatusDots;
 applyStatusDots = function () {
   _applyDots15();
-  if (!S || DETACH) return;
+  if (!S) return;
   const down = S.sessions.filter(s => STATUS[s.id] === false);
-  const n = sub('misc').badge === false ? 0 : down.length;
-  if (n !== badgeN) { badgeN = n; api.badge(n, n ? badgeImg(n) : ''); }
   // уведомление, когда избранный сервер перестал отвечать
   // уведомляем только когда сервер БЫЛ доступен и перестал отвечать (не при первом запуске)
   for (const s of down) if (!wasDown.has(s.id)) { wasDown.add(s.id); if (wasUp.has(s.id) && s.fav && sub('misc').downNotify !== false) { try { new Notification('APEX Term: сервер не отвечает', { body: s.name }); } catch { } api.flash(); } }
   for (const id of [...wasDown]) if (STATUS[id] !== false) wasDown.delete(id);
   for (const s of S.sessions) { if (typeof STATUS[s.id] === 'number') wasUp.add(s.id); else if (STATUS[s.id] === false) wasUp.delete(s.id); }
-  renderFav();
 };
-
-// ================= вкладка в отдельном окне =================
-async function detachTab(t) {
-  const p = t.kind === 'local' ? { local: true, shell: t.shell || null, title: t.title } : t.session ? { sid: t.session.id, title: t.title } : t.quick ? { quick: t.quick, title: t.title } : null;
-  if (!p) return toast('Эту вкладку нельзя перенести');
-  if (t.status === 'on' && t.kind !== 'local' && !confirm(`Перенести «${t.title}» в отдельное окно?\nСессия переподключится в новом окне.`)) return;
-  const r = await api.winDetach(p);
-  if (r && r.ok) closeTab(t.id, true);
-}
-window.openDetached = async function () {
-  const p = DETACH; if (!p) return;
-  document.title = 'APEX Term — ' + (p.title || 'окно');
-  if (p.local) return openLocalTab(p.shell);
-  if (p.sid) { const s = S.sessions.find(x => x.id === p.sid); if (s) return openSession(s); return toast('Сессия не найдена'); }
-  if (p.quick) return openSshTab({ quick: p.quick, title: p.title });
-};
-if (DETACH) { saveOpenSessions = () => { }; }
-if (window.X14) {
-  const _tabItems15 = X14.tabItems;
-  X14.tabItems = (t, el) => [..._tabItems15(t, el), { label: '↗ Открыть в отдельном окне', fn: () => detachTab(t) }];
-}
 
 // ================= масштаб, стиль Windows 11, анимации =================
 const _applyUI15 = applyUI;
@@ -142,7 +49,6 @@ applyUI = function () {
   document.documentElement.classList.toggle('anim15', ui.anim !== false && sub('display').animations !== false);
   api.winLook().catch(() => { });
   if (window.T15) T15.applyBgAll();
-  renderFav();
 };
 
 // ================= красивые подсказки на кнопках =================
@@ -243,7 +149,7 @@ function totpEdit(v, after) {
 
 // ================= синхронизация между компьютерами =================
 api.onSyncAvailable(info => {
-  if (DETACH || $('#syncBar')) return;
+  if ($('#syncBar')) return;
   const bar = h('div', { id: 'syncBar', class: 'syncbar' }, h('span', {}, `🔄 Есть изменения сессий с компьютера «${info.deviceName}» от ${new Date(info.at).toLocaleString()}.`),
     h('button', { class: 'btn ok mini', onclick: async () => { const r = await api.syncPull(); if (!r.ok) return toast(r.error, 6000); S = r.store; renderTree(); renderRecent(); bar.remove(); toast('✔ Сессии обновлены. Старые сохранены в резервной копии', 5000); } }, 'Загрузить'),
     h('button', { class: 'btn mini', onclick: async () => { await api.syncSkip(); bar.remove(); } }, 'Пропустить'));
@@ -413,8 +319,8 @@ closeTab = function (id, silent) { const t = tabs.get(id); if (t && t.kind === '
 // ================= настройки 1.5 =================
 Object.assign(DEF, {
   'term.gpu': true, 'term.explainErrors': true, 'term.hlExtra': true, 'term.cmdTimer': true, 'term.timerMin': 10, 'term.smartSelect': true, 'term.bgImage': '', 'term.bgOpacity': 0.25,
-  'security.vaultIdle': 0, 'ui.mica': false, 'ui.anim': true, 'display.osBadges': true, 'display.events': true, 'display.level': true,
-  'misc.badge': true, 'misc.downNotify': true, 'misc.rdpTab': true, 'ssh.trashDays': 30
+  'security.vaultIdle': 0, 'ui.mica': false, 'ui.anim': true, 'display.events': true, 'display.level': true,
+  'misc.downNotify': true, 'misc.rdpTab': true, 'ssh.trashDays': 30
 });
 const _bTerm15 = BUILD.terminal;
 BUILD.terminal = async function () {
@@ -439,15 +345,14 @@ BUILD.display = async function () {
       Hint('Размер интерфейса (до 200% — для 4K и плохого зрения) меняется ползунком «Размер интерфейса» выше.'),
       Row(F('check', 'ui.mica', 'Стиль Windows 11: полупрозрачный фон окна (Mica)'), F('check', 'ui.anim', 'Плавные анимации окон, меню и вкладок')),
       look.mica === false ? Hint('Полупрозрачный фон Mica работает только в Windows 11.') : null,
-      F('check', 'display.osBadges', 'Значок системы сервера (Ubuntu, Debian…) в списке'),
       Row(F('check', 'display.events', 'Праздники и сезонные события (снег на Новый год и др.)'), F('check', 'display.level', 'Показывать мой уровень в строке состояния')))];
 };
 const _bMisc15 = BUILD.misc;
 BUILD.misc = async function () {
   const base = await _bMisc15.call(this);
   return [...base,
-    G('🔔 Значок и уведомления (1.5)',
-      Row(F('check', 'misc.badge', 'Красная точка на значке программы, если сервер не отвечает'), F('check', 'misc.downNotify', 'Уведомление Windows, если избранный сервер упал')),
+    G('🔔 Уведомления (1.5)',
+      F('check', 'misc.downNotify', 'Уведомление Windows, если избранный сервер упал'),
       F('check', 'misc.rdpTab', 'RDP открывать во вкладке APEX Term (иначе — отдельным окном)'),
       F('select', 'ssh.trashDays', 'Корзина на сервере: удалять файлы старше', { num: true, options: [['0', 'никогда'], ['7', '7 дней'], ['14', '14 дней'], ['30', '30 дней'], ['90', '90 дней']] }))];
 };
@@ -464,5 +369,3 @@ BUILD.backup = async function () {
   return [await syncGroup(), ...base, G('🐞 Сообщить об ошибке', Hint('Соберёт отчёт без паролей и IP-адресов: можно скопировать, сохранить или сразу открыть страницу на GitHub.'), Row(Btn('🐞 Создать отчёт…', () => { hideModal('#dlgSettings'); openReport(); })))];
 };
 
-// запуск отдельного окна
-window.addEventListener('load', () => { if (DETACH) { const w = setInterval(() => { if (S && !S.locked) { clearInterval(w); openDetached(); } }, 200); } });
