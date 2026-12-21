@@ -51,6 +51,45 @@ function scrub(text) {
     .replace(/C:\\Users\\[^\\\s]+/gi, 'C:\\Users\\USER').replace(/\/home\/[^/\s]+/g, '/home/USER');
 }
 
+// ---------- страна по IP (база DB-IP Lite, CC BY 4.0 — без интернета) ----------
+let GEO = null;
+function geoLoad() {
+  if (GEO) return GEO;
+  const buf = require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname, 'build', 'geo', 'geo.bin.gz')));
+  const hl = buf.readUInt32LE(0), head = JSON.parse(buf.slice(4, 4 + hl).toString());
+  let o = 4 + hl;
+  const v4 = new Uint32Array(head.n4); for (let i = 0; i < head.n4; i++, o += 4) v4[i] = buf.readUInt32LE(o);
+  const k4 = buf.slice(o, o + head.n4); o += head.n4;
+  const v6 = new BigUint64Array(head.n6); for (let i = 0; i < head.n6; i++, o += 8) v6[i] = buf.readBigUInt64LE(o);
+  const k6 = buf.slice(o, o + head.n6);
+  return (GEO = { codes: head.codes, v4, k4, v6, k6, src: head.src });
+}
+function bsearch(arr, x) { let lo = 0, hi = arr.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (arr[m] <= x) { r = m; lo = m + 1; } else hi = m - 1; } return r; }
+function geoCountry(ip) {
+  const g = geoLoad();
+  const m4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  let code = '';
+  if (m4) { const n = ((+m4[1] << 24) >>> 0) + (+m4[2] << 16) + (+m4[3] << 8) + +m4[4]; const i = bsearch(g.v4, n); code = i >= 0 ? g.codes[g.k4[i]] : ''; }
+  else if (ip.includes(':')) {
+    let [h, t] = ip.split('%')[0].split('::'); const hp = h ? h.split(':') : [], tp = t !== undefined ? (t ? t.split(':') : []) : null;
+    const full = tp ? [...hp, ...Array(Math.max(0, 8 - hp.length - tp.length)).fill('0'), ...tp] : hp;
+    const x = full.slice(0, 4).reduce((a, p) => (a << 16n) | BigInt(parseInt(p || '0', 16) || 0), 0n);
+    const i = bsearch(g.v6, x); code = i >= 0 ? g.codes[g.k6[i]] : '';
+  }
+  return code && code !== '--' && code !== 'ZZ' ? code : '';
+}
+const isPrivateIp = ip => /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|::1$|f[cd][0-9a-f]{2}:|fe80:)/i.test(ip);
+async function hostCountry(host) {
+  host = String(host || '').trim().replace(/^\[|\]$/g, '');
+  if (!host) return '';
+  let ip = host;
+  if (!/^[\d.]+$/.test(host) && !host.includes(':')) {
+    try { ip = (await Promise.race([require('dns').promises.lookup(host), new Promise((_, rej) => setTimeout(() => rej(new Error('dns')), 3000))])).address; } catch { return ''; }
+  }
+  if (isPrivateIp(ip)) return 'LAN';
+  try { return geoCountry(ip); } catch { return ''; }
+}
+
 function init(ctx) {
   C = ctx;
   const { ipcMain, send } = ctx;
@@ -239,6 +278,44 @@ function init(ctx) {
     return { ok: true };
   });
 
+  // ===== флаги стран по IP =====
+  // метка «для какого адреса определена страна» — HMAC со своим секретом (секрет зашифрован как пароли),
+  // чтобы по метке нельзя было подобрать IP, пока сейф закрыт
+  const geoKey = () => {
+    const st = store(); let k = '';
+    try { k = st.geoKeyEnc ? ctx.dec(st.geoKeyEnc) : ''; } catch { k = ''; }
+    if (!k) { k = crypto.randomBytes(16).toString('hex'); st.geoKeyEnc = ctx.enc(k); }
+    return k;
+  };
+  const hostTag = (h, key) => crypto.createHmac('sha256', key).update(String(h || '').trim().toLowerCase()).digest('hex').slice(0, 16);
+  let geoBusy = false;
+  ipcMain.handle('geo:fill', async (_e, force) => {
+    if (geoBusy || ctx.vaultLocked()) return { changed: 0 };
+    geoBusy = true; let changed = 0;
+    try {
+      const key = geoKey();
+      for (const s of store().sessions) {
+        if (s.countryManual || !s.host || ['file', 'shell', 'wsl', 'serial', 'browser', 's3'].includes(s.type)) continue;
+        const tag = hostTag(s.host, key);
+        if (!force && s.countryFor === tag && s.country !== undefined) continue;
+        const c = await hostCountry(s.host);
+        if (c === '' && /^[\d.:]+$/.test(s.host) === false && s.countryFor === tag) continue; // DNS не ответил — оставим как было
+        s.country = c; s.countryFor = tag; changed++;
+      }
+      if (changed) ctx.saveStore(store());
+    } finally { geoBusy = false; }
+    return { changed, store: changed ? ctx.publicStore() : null };
+  });
+  ipcMain.handle('geo:set', (_e, id, code) => {
+    const s = store().sessions.find(x => x.id === id); if (!s) return { ok: false };
+    if (code === 'auto') { delete s.countryManual; delete s.countryFor; }
+    else { s.country = /^([A-Z]{2}|LAN)$/.test(code) ? code : ''; s.countryManual = true; }
+    ctx.saveStore(store());
+    return { ok: true, store: ctx.publicStore() };
+  });
+  ipcMain.handle('geo:lookup', async (_e, host) => ({ country: await hostCountry(host) }));
+  ipcMain.handle('geo:info', () => { try { return { src: geoLoad().src }; } catch (e) { return { error: e.message }; } });
+
   // ===== RDP во вкладке =====
   // mstsc запускается с файлом .rdp (размер под вкладку), окно встраивается в APEX Term (SetParent)
   // и двигается вместе с вкладкой. Если встроить не вышло — остаётся обычным окном.
@@ -337,4 +414,4 @@ while ($true) {
   app.on('before-quit', () => { for (const r of rdps.values()) try { r.proc.kill(); } catch { } try { helper && helper.kill(); } catch { } });
 }
 
-module.exports = { init, totp, base32Decode, parseOtp, scrub };
+module.exports = { init, totp, base32Decode, parseOtp, scrub, geoCountry, hostCountry };

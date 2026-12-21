@@ -26,18 +26,21 @@
 
 <div align="center">
 
-| Подсказки к ошибкам | Что значит ошибка и что сделать |
+| Флаги стран и фильтр по стране | Подсказки к ошибкам |
 |:---:|:---:|
-| <img src="docs/screenshots/v15-errors.png" width="440"> | <img src="docs/screenshots/v15-error-help.png" width="440"> |
-| **Коды 2FA в сейфе** | **Swap в 1 клик** |
-| <img src="docs/screenshots/v15-2fa.png" width="440"> | <img src="docs/screenshots/v15-swap.png" width="440"> |
-| **Имя сервера и часовой пояс** | **Синхронизация между ПК** |
-| <img src="docs/screenshots/v15-server-time.png" width="440"> | <img src="docs/screenshots/v15-sync.png" width="440"> |
-| **Тетрис и другие игры** | **Уровни и звания** |
-| <img src="docs/screenshots/v15-tetris.png" width="440"> | <img src="docs/screenshots/v15-level.png" width="440"> |
+| <img src="docs/screenshots/v15-flags.png" width="440"> | <img src="docs/screenshots/v15-errors.png" width="440"> |
+| **Что значит ошибка и что сделать** | **Коды 2FA в сейфе** |
+| <img src="docs/screenshots/v15-error-help.png" width="440"> | <img src="docs/screenshots/v15-2fa.png" width="440"> |
+| **Swap в 1 клик** | **Имя сервера и часовой пояс** |
+| <img src="docs/screenshots/v15-swap.png" width="440"> | <img src="docs/screenshots/v15-server-time.png" width="440"> |
+| **Синхронизация между ПК** | **Тетрис и другие игры** |
+| <img src="docs/screenshots/v15-sync.png" width="440"> | <img src="docs/screenshots/v15-tetris.png" width="440"> |
+| **Уровни и звания** | **Вкладка в отдельном окне** |
+| <img src="docs/screenshots/v15-level.png" width="440"> | <img src="docs/screenshots/v15-window.png" width="440"> |
 
 </div>
 
+- **Флаги стран:** флаг рядом с названием сервера определяется сам по IP (встроенная база DB-IP, IP никуда не отправляются), фильтр и поиск по стране
 - **Умный терминал:** 💡 подсказки к ~40 частым ошибкам Linux по-русски, подсветка IP и путей, умный двойной клик, таймер команд с уведомлением, файлы перетаскиванием прямо в терминал, отрисовка через видеокарту
 - **Сейф:** коды 2FA как в Google Authenticator, автозакрытие без подключений, ключ восстановления, если забыли пароль
 - **Серверы:** Swap и «Имя сервера и часовой пояс», скачивание по ссылке на сервер, значок системы (Ubuntu, Debian…), автоочистка корзины
@@ -241,3 +244,5 @@ SFTP-браузер с **«Следовать за папкой терминал
 Сделано с ❤️ для тех, кто держит свои ноды под контролем · [MIT](LICENSE)
 
 </div>
+
+<sub>IP Geolocation by <a href="https://db-ip.com">DB-IP</a> (CC BY 4.0) · флаги — <a href="https://github.com/lipis/flag-icons">flag-icons</a> (MIT)</sub>

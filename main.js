@@ -158,7 +158,7 @@ function publicStore() {
     folders: store.folders,
     settings: Object.fromEntries(Object.entries(store.settings).filter(([k]) => !PRIVATE_SETTINGS.includes(k))),
     sessions: store.sessions.map(s => {
-      const { password, passphrase, sec, ...rest } = s;
+      const { password, passphrase, sec, countryFor, ...rest } = s;
       return { ...rest, hasPassword: !!password };
     })
   };
