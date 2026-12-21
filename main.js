@@ -150,7 +150,7 @@ const isLocked = () => vaultLocked() && lockMode() === 'app';
 
 // В интерфейс уходят сессии без паролей
 // служебные секреты (ключ Windows Hello, пароль синхронизации) окно не видит и не может перезаписать
-const PRIVATE_SETTINGS = ['hello', 'syncPw'];
+const PRIVATE_SETTINGS = ['hello', 'syncPw', 'autoVault'];
 function publicStore() {
   if (isLocked()) return { locked: true, hasMaster: true, recovery: !!store.master.recovery };
   return {
@@ -206,6 +206,7 @@ app.on('before-quit', () => { app.isQuitting = true; });
 app.whenReady().then(() => {
   store = loadStore();
   if (M14.selfTestCli(m14ctx)) return;
+  autoVaultOpen(true);
   createWindow();
   registerHotkey();
   if ((store.settings.misc || {}).tray) makeTray();
@@ -266,7 +267,7 @@ const NEED_VAULT = new Set(['ssh:connect', 'telnet:connect', 'rdp:open', 'rdp:ta
 ipcMain.handle = (ch, fn) => _handle(ch, async (...a) => {
   if (OWNED.has(ch) && typeof a[1] === 'string' && a[0] && a[0].sender) tabOwner.set(a[1], a[0].sender);
   if (!OPEN.has(ch) && isLocked()) throw new Error('Приложение заблокировано');
-  if (NEED_VAULT.has(ch) && vaultLocked()) throw new Error('VAULT_LOCKED');
+  if (NEED_VAULT.has(ch) && vaultLocked() && !autoVaultOpen()) throw new Error('VAULT_LOCKED');
   if (NEED_VAULT.has(ch) && m15ctx.touchVault) m15ctx.touchVault();
   return fn(...a);
 });
@@ -988,6 +989,7 @@ ipcMain.handle('master:set', async (_e, oldPw, newPw) => {
   const rw = oldRec && oldKey ? rewrapRecovery(oldKey, key, oldRec) : null;
   if (rw) master.recovery = rw; else { const n = newRecovery(key); master.recovery = n.rec; code = n.code; }
   if (store.settings.hello && safeStorage.isEncryptionAvailable()) store.settings.hello = safeStorage.encryptString(key.toString('base64')).toString('base64');
+  if (store.settings.autoVault && safeStorage.isEncryptionAvailable()) store.settings.autoVault = safeStorage.encryptString(key.toString('base64')).toString('base64');
   masterKey = key; saveStore(store);
   return { ok: true, recoveryCode: code };
 });
@@ -1022,6 +1024,7 @@ ipcMain.handle('recovery:use', async (_e, code, newPw) => {
   reencryptAll(key, nk, master);
   master.recovery = rewrapRecovery(key, nk, rec) || newRecovery(nk).rec;
   if (store.settings.hello && safeStorage.isEncryptionAvailable()) store.settings.hello = safeStorage.encryptString(nk.toString('base64')).toString('base64');
+  if (store.settings.autoVault && safeStorage.isEncryptionAvailable()) store.settings.autoVault = safeStorage.encryptString(nk.toString('base64')).toString('base64');
   masterKey = nk; saveStore(store); autoStartTunnels();
   return { ok: true };
 });
@@ -1032,7 +1035,7 @@ ipcMain.handle('vault:reset', async (_e, confirmWord) => {
   if (String(confirmWord || '').trim().toUpperCase() !== 'СБРОСИТЬ') return { ok: false, error: 'Введите слово СБРОСИТЬ' };
   for (const x of store.sessions) { delete x.sec; delete x.hidden; for (const k of SECRET_FIELDS) x[k] = ''; x.password = ''; x.passphrase = ''; }
   store.vault = []; store.knownHosts = {}; delete store.knownHostsSec;
-  delete store.master; delete store.settings.hello; masterKey = null; failCount = 0;
+  delete store.master; delete store.settings.hello; delete store.settings.autoVault; masterKey = null; failCount = 0;
   saveStore(store);
   return { ok: true };
 });
@@ -1203,7 +1206,7 @@ ipcMain.handle('transfer:export', async (_e, password) => {
 });
 // данные для переноса / синхронизации (пароли — открытым текстом, файл потом шифруется своим паролем)
 function buildTransfer() {
-  const { hello, syncPw, deviceId, syncSeen, ...settings } = store.settings;
+  const { hello, syncPw, autoVault, deviceId, syncSeen, ...settings } = store.settings;
   return {
     app: 'APEX Term', version: app.getVersion(), folders: store.folders, tunnels: store.tunnels || [], knownHosts: store.knownHosts,
     settings,
@@ -1245,7 +1248,7 @@ function applyTransfer(data, mode) {
   if (full) store.vault = [];
   for (const v of data.vault || []) if (!(store.vault || []).some(y => y.id === v.id)) (store.vault = store.vault || []).push({ ...v, secret: v.secret ? enc(v.secret) : '' });
   store.knownHosts = { ...(data.knownHosts || {}), ...store.knownHosts };
-  if (mode === 'replace' && data.settings) { const { lastSeenVersion, foldersMigrated, hello, syncPw, deviceId, syncSeen, sync } = store.settings; store.settings = { ...data.settings, lastSeenVersion, foldersMigrated, hello, syncPw, deviceId, syncSeen, sync }; }
+  if (mode === 'replace' && data.settings) { const { lastSeenVersion, foldersMigrated, hello, syncPw, autoVault, deviceId, syncSeen, sync } = store.settings; store.settings = { ...data.settings, lastSeenVersion, foldersMigrated, hello, syncPw, deviceId, syncSeen, sync }; }
   saveStore(store);
   return added;
 }
@@ -1312,6 +1315,30 @@ ipcMain.handle('hello:unlock', async () => {
     return { ok: true };
   } catch { delete store.settings.hello; saveStore(store); return { ok: false, error: 'Ключ Windows Hello устарел — войдите паролем и включите Hello заново' }; }
 });
+// ---------- сейф открывается сам на этом компьютере (без пароля) ----------
+// ключ сейфа хранится зашифрованным средствами Windows (DPAPI) для этой учётной записи:
+// на диске IP и пароли по-прежнему зашифрованы, на другом ПК или в другой учётке нужен пароль.
+function autoVaultOpen(silent) {
+  if (!store || !hasMaster() || masterKey || !store.settings.autoVault) return !!masterKey;
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    const key = Buffer.from(safeStorage.decryptString(Buffer.from(store.settings.autoVault, 'base64')), 'base64');
+    if (aesDec(key, store.master.check) !== 'apex-ok') throw new Error();
+    masterKey = key; failCount = 0; hydrateVault();
+    if (!silent) { autoStartTunnels(); send('vault:opened'); }
+    return true;
+  } catch { delete store.settings.autoVault; try { saveStore(store); } catch { } return false; }
+}
+ipcMain.handle('autovault:enable', () => {
+  if (!hasMaster() || !masterKey) return { ok: false, error: 'Сначала откройте сейф паролем' };
+  if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'Шифрование Windows недоступно' };
+  store.settings.autoVault = safeStorage.encryptString(masterKey.toString('base64')).toString('base64');
+  saveStore(store);
+  return { ok: true };
+});
+ipcMain.handle('autovault:try', () => ({ ok: !vaultLocked() || autoVaultOpen() }));
+ipcMain.handle('autovault:disable', () => { delete store.settings.autoVault; saveStore(store); return { ok: true }; });
+ipcMain.handle('autovault:status', () => ({ enabled: !!(store && store.settings.autoVault) }));
 ipcMain.handle('hello:status', () => ({ enabled: !!(store && store.settings.hello), platform: process.platform }));
 
 // ---------- сетевые и системные инструменты ----------

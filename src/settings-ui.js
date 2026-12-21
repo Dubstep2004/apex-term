@@ -189,7 +189,7 @@ const BUILD = {
     ];
   },
   async security() {
-    const hs = await api.helloStatus();
+    const hs = await api.helloStatus(); const av = await api.autoVaultStatus().catch(() => ({}));
     const mState = h('span', {}, S.hasMaster ? '✅ включена' : '⚠ выключена');
     return [
       G('🔒 Пароль сейфа (мастер-пароль)',
@@ -206,6 +206,11 @@ const BUILD = {
         Hint('Если выключен — программа открывается сразу, а пароль сейфа спросит один раз, при первом подключении к серверу. Пароль сейфа нужен всегда. Кнопка «Блокировка» закрывает сейф.'),
         F('select', 'autoLock', 'Автоблокировка при простое', { num: true, options: [['0', 'Выкл'], ['5', '5 минут'], ['15', '15 минут'], ['30', '30 минут'], ['60', '1 час']] }),
         F('check', 'lockOnMinimize', 'Блокировать при сворачивании окна')),
+      S.hasMaster ? G('🔓 Открывать сейф без пароля на этом компьютере',
+        Hint('Сейф открывается сам — при подключении к серверу пароль не спрашивается. IP, логины и пароли на диске остаются зашифрованы: ключ хранится под защитой Windows для вашей учётной записи. На другом компьютере, в другой учётке Windows или в скопированном файле сессий пароль сейфа всё равно понадобится.'),
+        h('div', { class: 'line' }, h('span', {}, av.enabled ? '✅ Включено' : 'Выключено'),
+          av.enabled ? Btn('Выключить', async () => { await api.autoVaultDisable(); toast('Теперь сейф снова спрашивает пароль'); setTab('security'); })
+            : Btn('Включить', async () => { if (S.vaultLocked && !(await vaultUnlock())) return; const r = await api.autoVaultEnable(); toast(r.ok ? 'Готово: сейф будет открываться сам ✔' : r.error, 5000); if (r.ok) setTab('security'); }))) : null,
       G('🪟 Windows Hello (PIN, отпечаток, лицо)',
         Hint('Разблокировка без ввода мастер-пароля — через PIN-код Windows, отпечаток пальца или камеру. Мастер-пароль остаётся запасным способом.'),
         h('div', { class: 'line' }, h('span', {}, hs.enabled ? '✅ Включено' : 'Выключено'),
@@ -320,7 +325,7 @@ $('#mOk').onclick = async () => {
   if (!r.ok) return $('#mErr').textContent = r.error;
   S = await api.getStore(); armAutoLock();
   if (r.recoveryCode) { $('#dlgMaster').classList.remove('show'); await showRecoveryCode(r.recoveryCode); S = await api.getStore(); }
-  if (masterMode === 'remove') await api.helloDisable();
+  if (masterMode === 'remove') { await api.helloDisable(); await api.autoVaultDisable(); }
   $('#dlgMaster').classList.remove('show');
   if ($('#dlgSettings').classList.contains('show')) setTab('security');
   toast(masterMode === 'remove' ? 'Защита отключена' : 'Мастер-пароль установлен. Все сохранённые пароли перешифрованы.', 4000);

@@ -91,7 +91,7 @@ contextBridge.exposeInMainWorld('api', {
   helloEnable: inv('hello:enable'),
   helloDisable: inv('hello:disable'),
   helloUnlock: inv('hello:unlock'),
-  helloStatus: inv('hello:status'),
+  helloStatus: inv('hello:status'), autoVaultStatus: inv('autovault:status'), autoVaultEnable: inv('autovault:enable'), autoVaultDisable: inv('autovault:disable'), autoVaultTry: inv('autovault:try'), onVaultOpened: on('vault:opened'),
   toolPing: inv('tool:ping'),
   toolTrace: inv('tool:trace'),
   toolDns: inv('tool:dns'),

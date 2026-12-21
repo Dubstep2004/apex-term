@@ -642,14 +642,18 @@ let vaultDlg = null;
 function vaultUnlock() {
   if (vaultDlg) return vaultDlg;
   vaultDlg = new Promise(async res => {
+    // сейф может открываться сам на этом компьютере (Настройки → Безопасность)
+    const a = await api.autoVaultTry().catch(() => ({}));
+    if (a && a.ok) { vaultDlg = null; S = await api.getStore(); renderTree(); renderRecent(); return res(true); }
     const hs = await api.helloStatus().catch(() => ({}));
     const inp = h('input', { type: 'password', placeholder: 'пароль сейфа', class: 'vaultpw' }), err = h('div', { class: 'vaulterr' });
     let done = false;
-    const fin = async ok => { if (done) return; done = true; d.remove(); vaultDlg = null; if (ok) { S = await api.getStore(); renderTree(); renderRecent(); toast('🔓 Сейф открыт'); } res(ok); };
+    const rem = h('input', { type: 'checkbox' });
+    const fin = async ok => { if (done) return; done = true; d.remove(); vaultDlg = null; if (ok && rem.checked) { const r = await api.autoVaultEnable().catch(e => ({ error: e.message })); if (!r.ok) toast(r.error || 'Не удалось запомнить', 5000); } if (ok) { S = await api.getStore(); renderTree(); renderRecent(); toast('🔓 Сейф открыт'); } res(ok); };
     const go = async () => { err.textContent = 'Проверка…'; const r = await api.unlock(inp.value); if (r.ok) return fin(true); err.textContent = r.error + (r.fails > 2 ? ' — подождите перед следующей попыткой' : ''); inp.select(); };
     const d = h('div', { class: 'modal show', style: 'z-index:90' }, h('div', { class: 'dlg vaultdlg' },
       h('div', { class: 'vaulthead' }, h('i', { class: 'ico ico-vault vaultico' }), h('div', {}, h('b', {}, 'Сейф закрыт'), h('div', { class: 'dim small' }, 'IP-адреса, логины и пароли серверов зашифрованы. Введите пароль сейфа — он нужен один раз, пока программа открыта.'))),
-      h('div', { class: 'dlgbody' }, inp, err),
+      h('div', { class: 'dlgbody' }, inp, h('label', { class: 'vaultrem' }, rem, ' Больше не спрашивать на этом компьютере'), err),
       h('div', { class: 'dlgfoot' }, hs.enabled ? h('button', { class: 'btn', onclick: async () => { err.textContent = 'Подтвердите в окне Windows Hello…'; const r = await api.helloUnlock(); if (r.ok) fin(true); else err.textContent = r.error; } }, '🪟 Windows Hello') : null,
         h('button', { class: 'btn ok', onclick: go }, '🔓 Открыть сейф'), h('button', { class: 'btn', onclick: () => fin(false) }, 'Отмена'))));
     inp.onkeydown = e => { if (e.key === 'Enter') go(); if (e.key === 'Escape') fin(false); };
@@ -659,6 +663,7 @@ function vaultUnlock() {
 }
 window.vaultUnlock = vaultUnlock;
 window.addEventListener('apex-vault-needed', async () => { const ok = await vaultUnlock(); window.dispatchEvent(new CustomEvent('apex-vault-result', { detail: ok })); });
+api.onVaultOpened(async () => { S = await api.getStore(); renderTree(); renderRecent(); });
 window.onVaultLocked = async () => { S = await api.getStore(); renderTree(); renderRecent(); toast('🔒 Сейф закрыт: IP, логины и пароли скрыты', 3500); };
 // редактирование сессии — только с открытым сейфом (иначе в окне нет IP и логина)
 const _openSessionDialog14 = openSessionDialog;

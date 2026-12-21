@@ -747,3 +747,5 @@ canvas.livehome{position:absolute;inset:0;width:100%;height:100%;pointer-events:
 #dlgSettings .dlgfoot{position:relative;z-index:2;background:var(--bg2);border-top:1px solid var(--line)}
 .dlg{min-height:0}.dlg>.dlgbody{min-height:0}
 #dlgSettings .settabs::-webkit-scrollbar{height:4px}#dlgSettings .settabs::-webkit-scrollbar-button{display:none}#dlgSettings .settabs::-webkit-scrollbar-thumb{background:var(--line);border-radius:2px}
+
+.vaultrem{display:flex;align-items:center;gap:8px;margin:10px 2px 0;cursor:pointer;font-size:13px}

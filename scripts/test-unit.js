@@ -7,6 +7,7 @@ const test = (name, fn) => { try { fn(); ok++; console.log('  ✔ ' + name); } c
 
 console.log('lib15 — ошибки, подсветка, двойной клик, уровни, ОС');
 const L = require(path.join(root, 'src/lib15.js'));
+test('сейф без пароля: ключ не уходит в окно и в экспорт', () => { const m = fs.readFileSync(path.join(root, 'main.js'), 'utf8'); assert(/PRIVATE_SETTINGS = \[[^\]]*'autoVault'/.test(m)); assert(/const \{ hello, syncPw, autoVault,/.test(m)); assert(/delete store\.settings\.autoVault; masterKey = null/.test(m)); });
 test('объяснение: command not found', () => assert.strictEqual(L.explainError('bash: htop: command not found').title, 'Команда не найдена'));
 test('объяснение: нет места', () => assert.strictEqual(L.explainError('write error: No space left on device').title, 'Закончилось место на диске'));
 test('объяснение: ключ SSH важнее «нет прав»', () => assert.strictEqual(L.explainError('Permission denied (publickey).').title, 'Сервер не принял ключ'));
