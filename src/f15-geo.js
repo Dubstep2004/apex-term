@@ -14,9 +14,10 @@ function countryName(code, lang) {
 window.countryName = countryName;
 // слова для поиска: «германия», «germany», «de»
 window.countryWords = code => code ? `${countryName(code, 'ru')} ${countryName(code, 'en')} ${code}`.toLowerCase() : '';
-function flagEl(code, cls = '') {
+const SRC_TXT = { name: 'по названию сессии', ip: 'по IP (встроенная база)', web: 'по IP (уточнено через ipinfo.io)', manual: 'выбрано вручную' };
+function flagEl(code, cls = '', src = '') {
   if (!code || sub('display').flags === false) return null;
-  const title = countryName(code, uiLang());
+  const title = countryName(code, uiLang()) + (SRC_TXT[src] ? ' — ' + SRC_TXT[src] : '');
   if (code === 'LAN') return h('span', { class: 'flag lan ' + cls, title }, '⌂');
   const img = h('img', { class: 'flag ' + cls, src: `flags/${code.toLowerCase()}.svg`, alt: code, title, draggable: 'false' });
   img.onerror = () => img.remove();
@@ -29,7 +30,7 @@ function decorateFlags(root = document) {
   if (sub('display').flags === false || !S || S.locked) return;
   root.querySelectorAll('#tree .node[data-sid]').forEach(n => {
     if (n.querySelector('.flag')) return;
-    const s = S.sessions.find(x => x.id === n.dataset.sid); const f = s && flagEl(s.country);
+    const s = S.sessions.find(x => x.id === n.dataset.sid); const f = s && flagEl(s.country, '', s.countrySrc);
     const nm = n.querySelector('.nm'); if (f && nm) nm.before(f);
   });
   for (const t of tabs.values()) {
@@ -99,7 +100,7 @@ const ALL_CODES = (() => { const out = []; for (let a = 65; a <= 90; a++) for (l
 function countryDialog(s) {
   const list = h('div', { class: 'cdlist' });
   const q = h('input', { placeholder: '🔍 Страна, например: Германия', class: 'cdq' });
-  const auto = h('div', { class: 'cfi' + (!s.countryManual ? ' on' : '') }, h('span', { class: 'cfg' }, '🤖'), h('span', { class: 'grow' }, 'Авто — по IP сервера'), h('small', {}, s.countryManual ? '' : (countryName(s.country) || 'не определена')));
+  const auto = h('div', { class: 'cfi' + (!s.countryManual ? ' on' : '') }, h('span', { class: 'cfg' }, '🤖'), h('span', { class: 'grow' }, 'Авто — по названию сессии или IP'), h('small', {}, s.countryManual ? '' : (countryName(s.country) || 'не определена')));
   const choose = async code => { const r = await api.geoSet(s.id, code); if (r.ok) { S = r.store; renderTree(); renderRecent(); if (code === 'auto') await refillGeo(true); hideModal('#dlgTool'); toast(code === 'auto' ? 'Страна будет определяться по IP' : `Флаг: ${countryName(code)}`); } };
   auto.onclick = () => choose('auto');
   const fill = () => {
@@ -110,7 +111,7 @@ function countryDialog(s) {
     }
   };
   q.oninput = fill; fill();
-  toolDialog('🏳 Страна (флаг) — ' + (s.name || ''), h('p', { class: 'hint small left' }, 'Обычно флаг ставится сам по IP сервера. Если база ошиблась (бывает у хостингов) — выберите страну вручную.'), auto, q, list);
+  toolDialog('🏳 Страна (флаг) — ' + (s.name || ''), h('p', { class: 'hint small left' }, 'Флаг ставится сам: сначала по стране в названии сессии («#1 Германия», «DE-2»), иначе по IP. Базы IP иногда ошибаются у хостингов — тогда выберите страну здесь или включите уточнение через интернет в Настройки → Вид.'), auto, q, list);
   setTimeout(() => q.focus(), 50);
 }
 async function addCountryToName(s) {
@@ -133,17 +134,21 @@ async function refillGeo(force) {
 }
 window.refillGeo = refillGeo;
 setInterval(() => refillGeo(), 15000);
+const _setOkG = $('#setOk').onclick;
+$('#setOk').onclick = async function () { const before = !!sub('display').flagsWeb; await _setOkG.call(this); if (!!sub('display').flagsWeb !== before) setTimeout(() => refillGeo(), 300); };
 const _bootG = boot;
 boot = async function () { await _bootG(); setTimeout(() => refillGeo(), 1200); };
 
 // настройка
-Object.assign(DEF, { 'display.flags': true });
+Object.assign(DEF, { 'display.flags': true, 'display.flagsWeb': false });
 const _bDisplayG = BUILD.display;
 BUILD.display = async function () {
   const base = await _bDisplayG.call(this);
   const info = await api.geoInfo().catch(() => ({}));
   return [...base, G('🏳 Флаги стран',
-    F('check', 'display.flags', 'Флаг страны сервера рядом с названием (определяется по IP)'),
+    F('check', 'display.flags', 'Флаг страны сервера рядом с названием'),
+    F('check', 'display.flagsWeb', 'Уточнять страну через интернет (ipinfo.io) — точнее для серверов хостингов'),
+    Hint('Порядок: страна, выбранная вручную → страна в названии сессии («#1 Германия», «Нода Финляндии», «DE-2», 🇩🇪) → IP. Встроенная база смотрит, где IP зарегистрирован, а хостинги часто ставят серверы в другой стране — уточнение через интернет это исправляет, но IP-адреса серверов (без паролей) отправляются сервису ipinfo.io.'),
     Row(Btn('🔄 Определить страны заново', async () => { toast('Определяю страны серверов…'); await refillGeo(true); toast('Готово ✔'); })),
     Hint(`Страна определяется на этом компьютере по базе ${info.src || 'DB-IP Lite'} — IP-адреса никуда не отправляются. IP Geolocation by DB-IP (db-ip.com), лицензия CC BY 4.0. Флаги: flag-icons (MIT). Поменять страну вручную: правый клик по сессии → «Страна (флаг)».`))];
 };

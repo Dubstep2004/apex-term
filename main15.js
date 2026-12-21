@@ -90,6 +90,58 @@ async function hostCountry(host) {
   try { return geoCountry(ip); } catch { return ''; }
 }
 
+// ---------- страна по названию сессии: «#1 Германия», «Нода Финляндии», «DE-2», «🇩🇪 node» ----------
+// Базы «IP → страна» часто ошибаются у хостингов: IP зарегистрирован в одной стране, а сервер стоит в другой.
+// Если страна написана в названии — это надёжнее.
+let NAME_RX = null;
+function nameRx() {
+  if (NAME_RX) return NAME_RX;
+  const list = [];
+  const add = (word, code) => { word = String(word || '').toLowerCase().replace(/ё/g, 'е').trim(); if (word.length >= 3) list.push([word, code]); };
+  const ru = new Intl.DisplayNames(['ru'], { type: 'region' }), en = new Intl.DisplayNames(['en'], { type: 'region' });
+  let allowed = null; try { allowed = new Set(geoLoad().codes); } catch { }
+  for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
+    const c = String.fromCharCode(a, b);
+    if (allowed && !allowed.has(c)) continue; // только настоящие страны (без ГДР, СССР, Евросоюза…)
+    let r = '', e = ''; try { r = ru.of(c); e = en.of(c); } catch { }
+    if (r && r !== c) add(r, c); if (e && e !== c) add(e, c);
+  }
+  for (const [w, c] of Object.entries({ 'сша': 'US', 'usa': 'US', 'америка': 'US', 'штаты': 'US', 'англия': 'GB', 'британия': 'GB', 'голландия': 'NL', 'holland': 'NL', 'рф': 'RU', 'оаэ': 'AE', 'uae': 'AE', 'эмираты': 'AE', 'корея': 'KR', 'гонконг': 'HK', 'тайвань': 'TW', 'чехия': 'CZ', 'молдавия': 'MD', 'белоруссия': 'BY', 'турция': 'TR', 'turkey': 'TR', 'сингапур': 'SG', 'швейцария': 'CH', 'финка': 'FI' })) list.push([w, c]);
+  list.sort((x, y) => y[0].length - x[0].length);
+  NAME_RX = list.map(([w, c]) => {
+    const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // русские названия склоняются: «Германии», «Финляндией» — разрешаем другое окончание
+    const ru = /[а-я]/.test(w) && w.length >= 5 && /[аяуюиыое]$/.test(w);
+    const body = ru ? esc.slice(0, -1) + '[а-я]{0,3}' : esc + (/[а-я]/.test(w) ? '[а-я]{0,2}' : '');
+    return [new RegExp('(?:^|[^a-zа-я])' + body + '(?![a-zа-я])', 'i'), c];
+  });
+  return NAME_RX;
+}
+const CODE_STOP = new Set(['IT', 'AM', 'PM', 'TV', 'ID', 'IO', 'AI', 'MY', 'ME', 'NO', 'TO', 'IN', 'IS', 'AT', 'BE', 'SO', 'OR', 'AS', 'AN', 'GO', 'DO', 'MS', 'TG', 'BY', 'CO', 'PS', 'VG', 'SC', 'SA', 'ST', 'CC', 'CV', 'PR', 'SE']);
+function countryFromName(name) {
+  name = String(name || '');
+  // флаг-эмодзи 🇩🇪
+  const f = name.match(/([\u{1F1E6}-\u{1F1FF}])([\u{1F1E6}-\u{1F1FF}])/u);
+  if (f) return String.fromCharCode(f[1].codePointAt(0) - 0x1F1E6 + 65, f[2].codePointAt(0) - 0x1F1E6 + 65);
+  const low = name.toLowerCase().replace(/ё/g, 'е');
+  for (const [rx, c] of nameRx()) if (rx.test(low)) return c;
+  // «DE-1», «NL node», «[FI]» — только заглавные коды, кроме похожих на обычные слова
+  const ru = new Intl.DisplayNames(['en'], { type: 'region' });
+  let allowed = null; try { allowed = new Set(geoLoad().codes); } catch { }
+  for (const m of name.matchAll(/(?:^|[^A-Za-z])([A-Z]{2})(?![A-Za-z])/g)) { const c = m[1] === 'UK' ? 'GB' : m[1]; if (CODE_STOP.has(c) || (allowed && !allowed.has(c))) continue; try { const n = ru.of(c); if (n && n !== c) return c; } catch { } }
+  return '';
+}
+// уточнение через интернет (по желанию): ipinfo.io знает, где реально стоят серверы хостингов, точнее встроенной базы
+async function webCountry(ip) {
+  try {
+    const { net } = require('electron');
+    const r = await Promise.race([net.fetch('https://ipinfo.io/' + encodeURIComponent(ip) + '/country', { headers: { 'User-Agent': 'APEX-Term' } }), new Promise((_, rej) => setTimeout(() => rej(new Error('t')), 6000))]);
+    if (!r.ok) return '';
+    const c = (await r.text()).trim().toUpperCase();
+    return /^[A-Z]{2}$/.test(c) ? c : '';
+  } catch { return ''; }
+}
+
 function init(ctx) {
   C = ctx;
   const { ipcMain, send } = ctx;
@@ -294,13 +346,21 @@ function init(ctx) {
     geoBusy = true; let changed = 0;
     try {
       const key = geoKey();
+      const web = !!((set().display || {}).flagsWeb);
       for (const s of store().sessions) {
-        if (s.countryManual || !s.host || ['file', 'shell', 'wsl', 'serial', 'browser', 's3'].includes(s.type)) continue;
-        const tag = hostTag(s.host, key);
+        if (s.countryManual || ['file', 'shell', 'wsl', 'serial', 'browser', 's3'].includes(s.type)) continue;
+        const byName = countryFromName(s.name);
+        if (!s.host && !byName) continue;
+        const tag = hostTag((s.host || '') + '|' + (s.name || '') + '|' + (web ? 'w' : ''), key);
         if (!force && s.countryFor === tag && s.country !== undefined) continue;
-        const c = await hostCountry(s.host);
-        if (c === '' && /^[\d.:]+$/.test(s.host) === false && s.countryFor === tag) continue; // DNS не ответил — оставим как было
-        s.country = c; s.countryFor = tag; changed++;
+        let c = byName, src = byName ? 'name' : '';
+        if (!c && s.host) {
+          c = await hostCountry(s.host); src = c ? 'ip' : '';
+          if (web && c && c !== 'LAN') { let ip = s.host; if (!/^[\d.:]+$/.test(ip)) { try { ip = (await require('dns').promises.lookup(ip)).address; } catch { ip = ''; } } const w = ip ? await webCountry(ip) : ''; if (w) { c = w; src = 'web'; } }
+          if (c === '' && !/^[\d.:]+$/.test(s.host) && s.countryFor === tag) continue; // DNS не ответил — оставим как было
+        }
+        if (s.country !== c || s.countrySrc !== src) changed++;
+        s.country = c; s.countrySrc = src; s.countryFor = tag;
       }
       if (changed) ctx.saveStore(store());
     } finally { geoBusy = false; }
@@ -308,8 +368,8 @@ function init(ctx) {
   });
   ipcMain.handle('geo:set', (_e, id, code) => {
     const s = store().sessions.find(x => x.id === id); if (!s) return { ok: false };
-    if (code === 'auto') { delete s.countryManual; delete s.countryFor; }
-    else { s.country = /^([A-Z]{2}|LAN)$/.test(code) ? code : ''; s.countryManual = true; }
+    if (code === 'auto') { delete s.countryManual; delete s.countryFor; delete s.countrySrc; }
+    else { s.country = /^([A-Z]{2}|LAN)$/.test(code) ? code : ''; s.countryManual = true; s.countrySrc = 'manual'; }
     ctx.saveStore(store());
     return { ok: true, store: ctx.publicStore() };
   });
@@ -468,4 +528,4 @@ while ($true) {
   app.on('before-quit', () => { for (const r of rdps.values()) try { r.proc.kill(); } catch { } try { helper && helper.kill(); } catch { } });
 }
 
-module.exports = { init, totp, base32Decode, parseOtp, scrub, geoCountry, hostCountry };
+module.exports = { init, totp, base32Decode, parseOtp, scrub, geoCountry, hostCountry, countryFromName };

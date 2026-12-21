@@ -41,6 +41,8 @@ test('страна по IP: 77.88.8.8 — Россия', () => assert.strictEqua
 test('страна по IP: 95.217.0.1 — Финляндия', () => assert.strictEqual(M.geoCountry('95.217.0.1'), 'FI'));
 test('страна по IPv6: 2a01:4f8::1 — Германия', () => assert.strictEqual(M.geoCountry('2a01:4f8::1'), 'DE'));
 test('страна: частный адрес без страны', () => assert.strictEqual(M.geoCountry('10.0.0.1'), ''));
+test('страна по названию: «#1 Германия», «Нода в Финляндии», «DE-2», флаг', () => { assert.strictEqual(M.countryFromName('48.0.0.1 (#2 Германия)'), 'DE'); assert.strictEqual(M.countryFromName('Нода в Финляндии'), 'FI'); assert.strictEqual(M.countryFromName('DE-2 node'), 'DE'); assert.strictEqual(M.countryFromName('🇳🇱 panel'), 'NL'); assert.strictEqual(M.countryFromName('(#1 США Нода)'), 'US'); });
+test('страна по названию: без страны — пусто', () => { for (const n of ['Remnawave-Bot', 'panel.webbot', '3x +Tg', 'Main IT panel', 'Роутер']) assert.strictEqual(M.countryFromName(n), '', n); });
 test('флаги: есть картинка для каждой страны из базы', () => {
   const buf = require('zlib').gunzipSync(fs.readFileSync(path.join(root, 'build/geo/geo.bin.gz'))); const head = JSON.parse(buf.slice(4, 4 + buf.readUInt32LE(0)).toString());
   const miss = head.codes.filter(c => c !== '--' && c !== 'ZZ' && !fs.existsSync(path.join(root, 'src/flags', c.toLowerCase() + '.svg')));
