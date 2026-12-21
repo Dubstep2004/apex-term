@@ -65,8 +65,8 @@ SFTP-браузер с **«Следовать за папкой терминал
 <tr>
 <td valign="top">
 
-### 🎨 25 оформлений
-Классическое APEX, Windows 11 светлое и тёмное, Dracula, Nord, Monokai, Solarized, Gruvbox, Tokyo Night, Catppuccin, Киберпанк, Матрица, Ubuntu и другие. Акцентный цвет, прозрачность, размер интерфейса, своя панель инструментов. **Русский и английский** язык.
+### 🎨 50 оформлений
+Стили **«Стекло»** с размытием, **«Неон»** со свечением и градиенты. Классическое APEX, Windows 11 светлое и тёмное, Synthwave '84, Северное сияние, Night Owl, Kanagawa, Сакура, Мята, Высокий контраст, Dracula, Nord, Monokai, Solarized, Gruvbox, Tokyo Night, Catppuccin, Киберпанк, Матрица, Ubuntu и другие. Акцентный цвет, прозрачность, размер интерфейса, своя панель инструментов. **Русский и английский** язык.
 
 </td>
 <td valign="top">
@@ -98,8 +98,10 @@ SFTP-браузер с **«Следовать за папкой терминал
 | <img src="docs/screenshots/terminal.png" width="440"> | <img src="docs/screenshots/tooltip.png" width="440"> |
 | **SFTP: следовать за папкой** | **Редактор с подсветкой** |
 | <img src="docs/screenshots/sftp.png" width="440"> | <img src="docs/screenshots/editor.png" width="440"> |
-| **25 оформлений** | **Windows 11 светлая** |
-| <img src="docs/screenshots/themes.png" width="440"> | <img src="docs/screenshots/theme-light.png" width="440"> |
+| **Стекло синее** | **Synthwave '84 (неон)** |
+| <img src="docs/screenshots/theme-glass.png" width="440"> | <img src="docs/screenshots/theme-synthwave.png" width="440"> |
+| **50 оформлений** | **Windows 11 светлая** |
+| <img src="docs/screenshots/themes-new.png" width="440"> | <img src="docs/screenshots/theme-light.png" width="440"> |
 | **Киберпанк** | **Dracula** |
 | <img src="docs/screenshots/theme-cyber.png" width="440"> | <img src="docs/screenshots/theme-dracula.png" width="440"> |
 | **Инструменты** | **Библиотека команд** |

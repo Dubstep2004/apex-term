@@ -125,20 +125,23 @@ const BUILD = {
   display() {
     const grid = h('div', { class: 'themegrid' });
     const cur = getD('display.theme');
-    for (const t of THEMES_LIST) {
+    THEMES_LIST.forEach((t, idx) => {
+      if (idx === 0) grid.append(h('div', { class: 'themegroup' }, 'Оформления 1.2'));
+      if (t.id === 'ayudark') grid.append(h('div', { class: 'themegroup' }, 'Новые оформления 1.3 — стекло, неон, градиент'));
       const u = t.ui, tt = t.term;
       const card = h('button', { type: 'button', class: 'themecard' + (t.id === cur ? ' sel' : ''), title: t.name, onclick: () => {
         $$('.themecard').forEach(c => c.classList.remove('sel')); card.classList.add('sel'); setD('display.theme', t.id); previewTheme();
       } },
-        h('div', { class: 'tprev', style: `background:${u.bg}` },
+        t.fx ? h('span', { class: 'fxbadge' }, { glass: 'стекло', neon: 'неон', gradient: 'градиент' }[t.fx]) : null,
+        h('div', { class: 'tprev', style: `background:${t.bg || u.bg}` },
           h('div', { class: 'tbar', style: `background:${u.bg2}` }, h('i', { style: `background:${u.acc}` }), h('i', { style: `background:${u.acc2}` }), h('i', { style: `background:${u.line}` })),
           h('div', { class: 'tterm', style: `background:${tt.background};color:${tt.foreground}` },
             h('span', { style: `color:${tt.green || '#3ddc84'}` }, 'root@apex'), ':~# ', h('span', { style: `color:${tt.red || '#e5484d'}` }, 'error'), ' ', h('span', { style: `color:${tt.yellow || '#e5c07b'}` }, 'warn'))),
         h('span', { class: 'tname' }, t.name, t.id === 'apex' ? ' ★' : ''));
       grid.append(card);
-    }
+    });
     return [
-      G('Оформление (25 вариантов)', grid, Hint('★ — классическое оформление APEX. Выбор применяется сразу, «Отмена» вернёт как было.')),
+      G('Оформление (50 вариантов)', grid, Hint('★ — классическое оформление APEX. Выбор применяется сразу, «Отмена» вернёт как было.')),
       G('Цвет и форма',
         Row(F('color', 'display.accent', 'Акцентный цвет', { live: previewTheme }), F('select', 'display.style', 'Форма элементов', { options: [['normal', 'Обычная'], ['round', 'Скруглённая'], ['flat', 'Плоская']], live: previewTheme })),
         Row(F('range', 'display.transparency', 'Прозрачность окна', { min: 0, max: 40, fmt: v => v + '%' }), F('range', 'display.zoom', 'Размер интерфейса', { min: 0.8, max: 1.5, step: 0.05, fmt: v => Math.round(v * 100) + '%' }))),
