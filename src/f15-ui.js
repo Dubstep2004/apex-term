@@ -152,8 +152,10 @@ applyUI = function () {
   const hk = id => { try { const x = (typeof HKM !== 'undefined' && HKM) ? Object.entries(HKM).find(([, v]) => v === id) : null; return x ? x[0] : ''; } catch { return ''; } };
   const TBHK = { tbSession: 'newSession', tbSplit: 'split', tbMulti: 'multi', tbScreen: 'fullscreen', tbLock: 'lock', tbSettings: 'settings', tbLocal: 'local', tbTunnels: 'tunnels' };
   document.addEventListener('mouseover', e => {
-    if (sub && S && sub('display').tips === false) return;
-    const el = e.target.closest('#toolbar button, #sideRail .rail, .sftpbar button, #tabAdd, [data-tip]');
+    if (S && sub('display').hints === false) return;
+    // кнопки главной панели уже с подсказками (1.4) — здесь остальные: левая полоса, панель файлов, «＋», значки
+    let el = e.target.closest('#sideRail .rail, .sftpbar button, #tabAdd, #sftpPathMenu, .tab .tc, [data-tip]');
+    if (el && el.dataset.hintBound) el = null;
     if (el === cur) return; cur = el; clearTimeout(timer); tip.classList.remove('show');
     if (!el) return;
     const title = el.dataset.tipTitle || el.querySelector('span:not(.ico)')?.textContent || el.getAttribute('title') || '';
@@ -256,7 +258,7 @@ async function syncGroup() {
   return G('🔄 Синхронизация сессий между компьютерами',
     Hint('Сессии, пароли, ключи, туннели и сейф сохраняются в один зашифрованный файл в выбранной папке. Если папка синхронизируется облаком (OneDrive, Яндекс Диск, Google Диск) — на другом ПК укажите ту же папку и тот же пароль. Пароль синхронизации хранится только на этом компьютере.'),
     h('label', { class: 'line wide' }, h('span', {}, 'Папка'), h('span', { class: 'pickrow' }, dir, h('button', { class: 'btn mini', type: 'button', onclick: async () => { const p = await api.syncPickDir(); if (p) dir.value = p; } }, '📁'))),
-    h('label', { class: 'line' }, h('span', {}, 'Пароль'), pw), info,
+    h('label', { class: 'line wide' }, h('span', {}, 'Пароль'), pw), info,
     Row(Btn(st.on ? '💾 Сохранить' : '▶ Включить синхронизацию', async () => {
       const r = await api.syncSetup({ dir: dir.value, password: pw.value, on: true });
       if (!r.ok) return toast(r.error, 7000);
@@ -411,7 +413,7 @@ closeTab = function (id, silent) { const t = tabs.get(id); if (t && t.kind === '
 // ================= настройки 1.5 =================
 Object.assign(DEF, {
   'term.gpu': true, 'term.explainErrors': true, 'term.hlExtra': true, 'term.cmdTimer': true, 'term.timerMin': 10, 'term.smartSelect': true, 'term.bgImage': '', 'term.bgOpacity': 0.25,
-  'security.vaultIdle': 0, 'ui.zoom': 100, 'ui.mica': false, 'ui.anim': true, 'display.osBadges': true, 'display.tips': true, 'display.events': true, 'display.level': true,
+  'security.vaultIdle': 0, 'ui.mica': false, 'ui.anim': true, 'display.osBadges': true, 'display.events': true, 'display.level': true,
   'misc.badge': true, 'misc.downNotify': true, 'misc.rdpTab': true, 'ssh.trashDays': 30
 });
 const _bTerm15 = BUILD.terminal;
@@ -433,11 +435,11 @@ BUILD.display = async function () {
   const base = await _bDisplay15.call(this);
   const look = await api.winLook().catch(() => ({}));
   return [...base,
-    G('🔍 Масштаб и стиль окна (1.5)',
-      F('select', 'ui.zoom', 'Масштаб интерфейса', { num: true, options: [80, 90, 100, 110, 125, 150, 175, 200].map(v => [String(v), v + '%' + (v === 100 ? ' (обычный)' : v >= 150 ? ' — для 4K и плохого зрения' : '')]) }),
+    G('🪟 Стиль окна (1.5)',
+      Hint('Размер интерфейса (до 200% — для 4K и плохого зрения) меняется ползунком «Размер интерфейса» выше.'),
       Row(F('check', 'ui.mica', 'Стиль Windows 11: полупрозрачный фон окна (Mica)'), F('check', 'ui.anim', 'Плавные анимации окон, меню и вкладок')),
       look.mica === false ? Hint('Полупрозрачный фон Mica работает только в Windows 11.') : null,
-      Row(F('check', 'display.osBadges', 'Значок системы сервера (Ubuntu, Debian…) в списке'), F('check', 'display.tips', 'Подсказки при наведении на кнопки')),
+      F('check', 'display.osBadges', 'Значок системы сервера (Ubuntu, Debian…) в списке'),
       Row(F('check', 'display.events', 'Праздники и сезонные события (снег на Новый год и др.)'), F('check', 'display.level', 'Показывать мой уровень в строке состояния')))];
 };
 const _bMisc15 = BUILD.misc;

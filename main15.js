@@ -83,7 +83,7 @@ function init(ctx) {
   const applyLook = w => {
     if (!w || w.isDestroyed()) return;
     const ui = set().ui || {};
-    try { w.webContents.setZoomFactor(Math.min(2, Math.max(0.7, (parseInt(ui.zoom, 10) || 100) / 100))); } catch { }
+    try { w.webContents.setZoomFactor(Math.min(2, Math.max(0.7, +((set().display || {}).zoom) || 1))); } catch { }
     if (isWin && typeof w.setBackgroundMaterial === 'function') {
       try { w.setBackgroundMaterial(ui.mica ? 'mica' : 'none'); if (ui.mica) w.setBackgroundColor('#00000000'); else w.setBackgroundColor('#1e2430'); } catch { }
     }

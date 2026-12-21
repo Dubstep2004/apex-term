@@ -701,3 +701,5 @@ canvas.tetris{border-radius:8px;border:1px solid var(--line)}
 
 /* отдельное окно: меньше лишнего */
 html.detached .tab.home{display:none}
+
+.hkall td:first-child{width:190px;white-space:nowrap}

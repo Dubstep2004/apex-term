@@ -10,6 +10,7 @@ const L = require(path.join(root, 'src/lib15.js'));
 test('объяснение: command not found', () => assert.strictEqual(L.explainError('bash: htop: command not found').title, 'Команда не найдена'));
 test('объяснение: нет места', () => assert.strictEqual(L.explainError('write error: No space left on device').title, 'Закончилось место на диске'));
 test('объяснение: ключ SSH важнее «нет прав»', () => assert.strictEqual(L.explainError('Permission denied (publickey).').title, 'Сервер не принял ключ'));
+test('объяснение: apt без root → нужны права root', () => assert.strictEqual(L.explainError('E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?').title, 'Нужны права root'));
 test('объяснение: обычный текст — без подсказки', () => assert.strictEqual(L.explainError('all good, 3 packages upgraded'), null));
 test('объяснение: слово killed внутри строки не считается', () => assert.strictEqual(L.explainError('process was not killed by user'), null));
 test('подсветка: IP и путь', () => { const s = L.colorize('ping 8.8.8.8 /etc/hosts'); assert(s.includes('\x1b[35m8.8.8.8')); assert(s.includes('\x1b[34m/etc/hosts')); });
