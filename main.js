@@ -8,6 +8,7 @@ const net = require('net');
 const { spawn } = require('child_process');
 const { Client } = require('ssh2');
 const iconv = require('iconv-lite');
+const M14 = require('./main14');
 
 let win;
 const STORE_FILE = () => path.join(app.getPath('userData'), 'sessions.json');
@@ -154,6 +155,7 @@ app.on('before-quit', () => { app.isQuitting = true; });
 
 app.whenReady().then(() => {
   store = loadStore();
+  if (M14.selfTestCli(m14ctx)) return;
   createWindow();
   registerHotkey();
   if ((store.settings.misc || {}).tray) makeTray();
@@ -185,6 +187,8 @@ function makeTray() {
       { label: 'Открыть APEX Term', click: showWin },
       { type: 'separator' },
       ...((store.tunnels || []).length ? [{ label: 'Туннели', submenu: (store.tunnels || []).map(t => ({ label: `${tunnels.get(t.id)?.status === 'on' ? '● ' : '○ '}${t.name}`, click: () => tunnels.get(t.id)?.status === 'on' ? (stopTunnel(t.id), tunnelUpdate()) : tunnelStartImpl(t.id) })) }, { type: 'separator' }] : []),
+      { label: 'Игры', submenu: [['mines', 'Сапёр'], ['2048', '2048'], ['snake', 'Змейка'], ['sudoku', 'Судоку']].map(([id, label]) => ({ label, click: () => { showWin(); send('game:open', id); } })) },
+      { type: 'separator' },
       { label: 'Заблокировать', enabled: hasMaster(), click: () => { masterKey = null; send('app:locked'); } },
       { label: 'Выход', click: () => { app.isQuitting = true; app.quit(); } }
     ]));
@@ -211,7 +215,18 @@ ipcMain.handle = (ch, fn) => _handle(ch, async (...a) => {
 });
 
 const send = (ch, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(ch, ...a); };
+let quitInstaller = null;
+const m14ctx = {
+  ipcMain, send, conns, win: () => win, store: () => store, saveStore: s => saveStore(s), publicStore: () => publicStore(),
+  addFolderPath: f => addFolderPath(f), sessionFromFileObj: x => sessionFromFileObj(x), enc: t => enc(t), dec: v => dec(v), uid: () => uid(),
+  getSftp: id => getSftp(id), pty: () => pty(), localShells: () => localShells(), startLog: (a, b) => startLog(a, b), stopLog: a => stopLog(a), emitData: (a, b) => emitData(a, b),
+  STORE_FILE, hasMaster: () => hasMaster(), lock: () => { if (hasMaster()) { masterKey = null; send('app:locked'); } },
+  replaceStore: d => { store = { ...defaultStore(), ...d, settings: { ...defaultStore().settings, ...(d.settings || {}) } }; saveStore(store); if (hasMaster()) { masterKey = null; send('app:locked'); } },
+  setQuitInstaller: f => { quitInstaller = f; }
+};
+app.on('will-quit', () => { if (quitInstaller) try { spawn(quitInstaller, ['/S'], { detached: true, stdio: 'ignore' }).unref(); } catch { } });
 
+const SESSION_TYPES = ['ssh', 'telnet', 'rdp', 'vnc', 'ftp', 'sftp', 'serial', 'file', 'shell', 'browser', 'mosh', 's3', 'wsl'];
 // ---------- сессии ----------
 ipcMain.handle('store:get', () => publicStore());
 
@@ -219,11 +234,11 @@ ipcMain.handle('session:save', (_e, s) => {
   const existing = store.sessions.find(x => x.id === s.id);
   const rec = {
     id: s.id || uid(),
-    type: ['ssh', 'sftp', 'browser', 'telnet', 'rdp'].includes(s.type) ? s.type : 'ssh',
+    type: SESSION_TYPES.includes(s.type) ? s.type : 'ssh',
     url: (s.url || '').trim(),
     name: (s.name || s.host || s.url || '').trim(),
     host: (s.host || '').trim(),
-    port: parseInt(s.port, 10) || ({ telnet: 23, rdp: 3389 }[s.type] || 22),
+    port: parseInt(s.port, 10) || ({ telnet: 23, rdp: 3389, vnc: 5900, ftp: 21 }[s.type] || 22),
     user: (s.user || 'root').trim(),
     auth: s.auth === 'key' ? 'key' : 'password',
     keyPath: s.keyPath || '',
@@ -237,6 +252,12 @@ ipcMain.handle('session:save', (_e, s) => {
     jumpId: s.jumpId || '',
     fontSize: parseInt(s.fontSize, 10) || 0,
     theme: s.theme || '',
+    icon: typeof s.icon === 'string' ? s.icon.slice(0, 120) : '',
+    tabColor: /^#[0-9a-f]{6}$/i.test(s.tabColor || '') ? s.tabColor : '',
+    lockTitle: !!s.lockTitle, reconnectMsg: s.reconnectMsg !== false,
+    shell: s.shell || '', startDir: s.startDir || '', distro: s.distro || '',
+    baud: parseInt(s.baud, 10) || 0, dataBits: parseInt(s.dataBits, 10) || 0, parity: ['none', 'even', 'odd', 'mark', 'space'].includes(s.parity) ? s.parity : 'none', stopBits: [1, 1.5, 2].includes(+s.stopBits) ? +s.stopBits : 1, flow: ['none', 'rtscts', 'xonxoff'].includes(s.flow) ? s.flow : 'none',
+    ftpSecure: ['none', 'explicit', 'implicit'].includes(s.ftpSecure) ? s.ftpSecure : 'none', region: s.region || '', bucket: s.bucket || '',
     password: existing ? existing.password : '',
     passphrase: existing ? existing.passphrase : ''
   };
@@ -431,7 +452,7 @@ ipcMain.handle('ssh:connect', async (_e, tabId, opts) => {
   try { cfg = sshConfig(s, password, tabId); } catch (e) { return { ok: false, error: 'Не удалось прочитать ключ: ' + e.message }; }
   if (!cfg) return { ok: false, needPassword: true };
   let jump = null;
-  try { jump = await viaJump(s, cfg, tabId); } catch (e) { return { ok: false, error: e.message }; }
+  try { jump = await viaJump(s, cfg, tabId); } catch (e) { return { ok: false, error: 'Промежуточный сервер: ' + M14.friendlyErr(e) }; }
 
   return new Promise((resolve) => {
     const client = new Client();
@@ -464,7 +485,7 @@ ipcMain.handle('ssh:connect', async (_e, tabId, opts) => {
     });
     client.on('error', err => {
       const auth = /authentication/i.test(err.message);
-      const msg = auth ? 'Неверный логин или пароль' : err.message;
+      const msg = auth ? 'Неверный логин или пароль' : M14.friendlyErr(err);
       if (!settled) done({ ok: false, error: msg, authFailed: auth });
       else send('ssh:data', tabId, `\r\n\x1b[31m${msg}\x1b[0m\r\n`);
     });
@@ -507,7 +528,7 @@ ipcMain.handle('telnet:connect', (_e, tabId, opts) => new Promise(resolve => {
     }
     if (out.length) emitData(tabId, Buffer.from(out).toString('utf8'));
   });
-  sock.on('error', e => { if (!settled) { settled = true; resolve({ ok: false, error: e.message }); } else send('ssh:data', tabId, `\r\n\x1b[31m${e.message}\x1b[0m\r\n`); });
+  sock.on('error', e => { if (!settled) { settled = true; resolve({ ok: false, error: M14.friendlyErr(e) }); } else send('ssh:data', tabId, `\r\n\x1b[31m${e.message}\x1b[0m\r\n`); });
   sock.on('close', () => { if (conns.get(tabId) === conn) { conns.delete(tabId); send('ssh:closed', tabId); } });
 }));
 
@@ -633,16 +654,19 @@ function parseMon(out) {
   return sec;
 }
 function startMonitor(tabId) {
-  const c = conns.get(tabId); if (!c || c.telnet || c.local || c.monitorTimer) return;
+  const c = conns.get(tabId); if (!c || c.telnet || c.local || c.fileOnly || c.monitorTimer) return;
   let prevCpu = null, prevNet = null;
   const tick = () => {
     const cc = conns.get(tabId); if (!cc) return;
+    if (cc.monPaused || cc.monBusy) return;
+    cc.monBusy = true; setTimeout(() => { cc.monBusy = false; }, 15000);
     cc.client.exec(MON_CMD, (err, st) => {
-      if (err) return;
+      if (err) { cc.monBusy = false; return; }
       let out = '';
       st.on('data', d => out += d);
       st.stderr.on('data', () => { });
       st.on('close', () => {
+        cc.monBusy = false;
         try {
           const S = parseMon(out);
           const [load] = (S.L[0] || '0').split(' ');
@@ -680,10 +704,15 @@ function startMonitor(tabId) {
     });
   };
   tick();
-  c.monitorTimer = setInterval(tick, 3000);
+  c.monitorTimer = setInterval(tick, Math.max(1, Math.min(60, +store.settings.monInterval || 3)) * 1000);
 }
 function stopMonitor(tabId) { const c = conns.get(tabId); if (c && c.monitorTimer) { clearInterval(c.monitorTimer); c.monitorTimer = null; } }
 app.on('before-quit', () => { for (const id of [...tunnels.keys()]) stopTunnel(id); });
+ipcMain.on('mon:active', (_e, ids, pauseHidden) => {
+  const minimized = win && (win.isMinimized() || !win.isVisible());
+  for (const [id, c] of conns) c.monPaused = !!pauseHidden && (minimized || !(ids || []).includes(id));
+});
+ipcMain.on('mon:restart', () => { for (const [id, c] of conns) if (c.monitorTimer) { stopMonitor(id); startMonitor(id); } });
 ipcMain.on('mon:toggle', (_e, on) => {
   store.settings.monitoring = !!on; saveStore(store);
   for (const id of conns.keys()) on ? startMonitor(id) : stopMonitor(id);
@@ -693,7 +722,8 @@ ipcMain.on('mon:toggle', (_e, on) => {
 function getSftp(tabId) {
   const c = conns.get(tabId);
   if (!c) return Promise.reject(new Error('Нет подключения'));
-  if (c.telnet) return Promise.reject(new Error('Файлы недоступны в Telnet'));
+  if (c.fsb) return Promise.resolve(c.fsb);
+  if (c.telnet || c.local) return Promise.reject(new Error('Файлы недоступны в этой сессии'));
   if (c.sftp) return Promise.resolve(c.sftp);
   return new Promise((res, rej) => c.client.sftp((err, sftp) => {
     if (err) return rej(err);
@@ -797,7 +827,9 @@ ipcMain.handle('knownhost:forget', (_e, host, port) => { delete store.knownHosts
 function reencryptAll(oldKey, newKey, newMaster) {
   const plain = store.sessions.map(x => ({ p: dec(x.password, oldKey), q: dec(x.passphrase, oldKey) }));
   store.master = newMaster;
+  const vplain = (store.vault || []).map(v => dec(v.secret, oldKey));
   store.sessions.forEach((x, i) => { x.password = enc(plain[i].p, newKey); x.passphrase = enc(plain[i].q, newKey); });
+  (store.vault || []).forEach((v, i) => { v.secret = vplain[i] ? enc(vplain[i], newKey) : ''; });
 }
 function makeMaster(pw) {
   const salt = crypto.randomBytes(16).toString('base64');
@@ -879,11 +911,11 @@ ipcMain.handle('update:check', async () => {
     if (r.status === 404) return { ok: true, latest: null };
     if (!r.ok) return { ok: false, error: 'GitHub ответил ' + r.status };
     const j = await r.json();
-    const exe = (j.assets || []).find(a => /setup.*\.exe$/i.test(a.name)) || (j.assets || []).find(a => /\.exe$/i.test(a.name));
-    return { ok: true, latest: (j.tag_name || '').replace(/^v/, ''), url: exe ? exe.browser_download_url : j.html_url, page: j.html_url, notes: j.body || '' };
+    const exe = (j.assets || []).find(a => /^APEX-Term-Setup-.*\.exe$/i.test(a.name)) || (j.assets || []).find(a => /setup.*\.exe$/i.test(a.name) && !/web/i.test(a.name));
+    return { ok: true, latest: (j.tag_name || '').replace(/^v/, ''), url: exe ? exe.browser_download_url : j.html_url, size: exe ? exe.size : 0, digest: exe ? exe.digest || '' : '', page: j.html_url, notes: j.body || '' };
   } catch (e) { return { ok: false, error: 'Нет связи с GitHub' }; }
 });
-ipcMain.handle('open:url', (_e, u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); });
+ipcMain.handle('open:url', (_e, u) => { if (/^https?:\/\//.test(u)) shell.openExternal(u); });
 
 // ---------- Скачать и запустить установщик обновления ----------
 let updDownloading = false;
@@ -985,6 +1017,7 @@ ipcMain.handle('transfer:export', async (_e, password) => {
   const data = {
     app: 'APEX Term', version: app.getVersion(), folders: store.folders, tunnels: store.tunnels || [], knownHosts: store.knownHosts,
     settings: store.settings,
+    vault: (store.vault || []).map(v => ({ ...v, secret: dec(v.secret) })),
     sessions: store.sessions.map(x => {
       let key = ''; try { if (x.auth === 'key' && x.keyPath && fs.existsSync(x.keyPath)) key = fs.readFileSync(x.keyPath, 'utf8'); } catch { }
       return { ...x, password: dec(x.password), passphrase: dec(x.passphrase), keyData: key };
@@ -1016,6 +1049,8 @@ ipcMain.handle('transfer:import', async (_e, password, mode) => {
   }
   for (const f of data.folders || []) addFolderPath(f);
   for (const t of data.tunnels || []) if (!(store.tunnels || []).some(y => y.id === t.id)) (store.tunnels = store.tunnels || []).push(t);
+  if (mode === 'replace') store.vault = [];
+  for (const v of data.vault || []) if (!(store.vault || []).some(y => y.id === v.id)) (store.vault = store.vault || []).push({ ...v, secret: v.secret ? enc(v.secret) : '' });
   store.knownHosts = { ...(data.knownHosts || {}), ...store.knownHosts };
   if (mode === 'replace' && data.settings) { const { lastSeenVersion, foldersMigrated, hello } = store.settings; store.settings = { ...data.settings, lastSeenVersion, foldersMigrated, hello }; }
   saveStore(store);
@@ -1237,3 +1272,5 @@ function sessionArg(argv) { const a = (argv || []).find(x => /^--session=/.test(
 let pendingSession = sessionArg(process.argv);
 app.on('second-instance', (_e, argv) => { const id = sessionArg(argv); if (id) send('open:session', id); });
 ipcMain.handle('open:pending', () => { const id = pendingSession; pendingSession = null; return id; });
+
+M14.init(m14ctx);

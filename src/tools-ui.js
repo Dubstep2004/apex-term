@@ -50,7 +50,8 @@ const TOOL_GROUPS = () => [
     ['games', '2048', () => openGame('2048')],
     ['games', 'Змейка', () => openGame('snake')],
     ['games', 'Судоку', () => openGame('sudoku')]
-  ]]
+  ]],
+  ...(window.EXTRA_TOOL_GROUPS ? EXTRA_TOOL_GROUPS() : [])
 ];
 async function sysTool(w) { const r = await api.toolSystem(w); if (!r.ok) toast(r.error); }
 function renderToolsTree() {
@@ -285,4 +286,4 @@ function gameSudoku(body) {
 }
 
 // запуск программы — после загрузки всех модулей
-boot();
+

@@ -3,6 +3,18 @@ const inv = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, ...a) => fn(...a));
 
 contextBridge.exposeInMainWorld('api', {
+  srvExec: inv('srv:exec'), statusCheck: inv('status:check'), whois: inv('tool:whois'), dnsbl: inv('tool:dnsbl'), sslCheck: inv('tool:ssl'),
+  iconsList: inv('icons:list'), iconsAdd: inv('icons:add'), iconsRemove: inv('icons:remove'),
+  backupList: inv('backup:list'), backupNow: inv('backup:now'), backupRestore: inv('backup:restore'), backupOpen: inv('backup:open'),
+  logRead: inv('log:read'), logOpen: inv('log:open'), logClear: inv('log:clear'), logError: (w, t) => ipcRenderer.send('log:error', w, t),
+  selfTest: inv('selftest:run'),
+  importWinscp: inv('import:winscp'), importSecureCrt: inv('import:securecrt'), importSshConfig: inv('import:sshconfig'), importCsv: inv('import:csv'), exportCsv: inv('export:csv'),
+  vaultList: inv('vault:list'), vaultSave: inv('vault:save'), vaultDelete: inv('vault:delete'), vaultReveal: inv('vault:reveal'), vaultCopy: inv('vault:copy'),
+  capture: inv('capture:rect'), sftpChmod: inv('sftp:chmod'), sftpReadB64: inv('sftp:readB64'),
+  wslList: inv('wsl:list'), serialList: inv('serial:list'), vnc: inv('vnc:open'), sessSpawn: inv('session:spawn'), fsOpen: inv('fs:open'),
+  updDownload: inv('update:download'), updRun: inv('update:run'),
+  monActive: (ids, pause) => ipcRenderer.send('mon:active', ids, pause), monRestart: () => ipcRenderer.send('mon:restart'),
+  onGameOpen: on('game:open'),
   getStore: inv('store:get'),
   saveSession: inv('session:save'),
   deleteSession: inv('session:delete'),

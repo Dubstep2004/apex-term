@@ -160,8 +160,29 @@
       term: P('#f7fbfe', '#14324a', '#0284c7', '#cfe8f7', ['#14324a', '#dc2626', '#16a34a', '#ca8a04', '#0284c7', '#7c3aed', '#0891b2', '#cbdde9', '#4f6d84', '#ef4444', '#22c55e', '#eab308', '#0ea5e9', '#8b5cf6', '#06b6d4', '#0b1f2e']) },
     { id: 'royal', name: 'Королевский', dark: true, fx: 'gradient', bg: 'linear-gradient(160deg,#0b1533 0%,#121f4a 60%,#1a1436 100%)',
       ui: U('#0e1a3d', '#13214b', '#192a5c', '#22356f', '#344a8f', '#fbf6e9', '#c9bfa0', '#e2b84a', '#c9972b', '#2a3f7a'),
-      term: P('#0a1430', '#f5ecd5', '#e2b84a', '#2a3f7a', ['#0a1430', '#e86b6b', '#7bc47f', '#e2b84a', '#6e9cff', '#c38fff', '#5fc9c9', '#f5ecd5', '#4a5a8a', '#ff8e8e', '#9ad99d', '#f2cf73', '#94b6ff', '#d6adff', '#86dede', '#ffffff']) }
+      term: P('#0a1430', '#f5ecd5', '#e2b84a', '#2a3f7a', ['#0a1430', '#e86b6b', '#7bc47f', '#e2b84a', '#6e9cff', '#c38fff', '#5fc9c9', '#f5ecd5', '#4a5a8a', '#ff8e8e', '#9ad99d', '#f2cf73', '#94b6ff', '#d6adff', '#86dede', '#ffffff']) },
+    // ---- 1.4: сезонные оформления ----
+    { id: 'newyear', name: 'Новогоднее', dark: true, season: 'winter', anim: 'snow', fx: 'gradient', bg: 'linear-gradient(170deg,#0b1d3a 0%,#123060 55%,#2a0f2a 100%)',
+      ui: U('#0f2244', '#142a52', '#1a3463', '#22427a', '#335895', '#f4f8ff', '#b9c8e4', '#e8c45a', '#c8382f', '#2b4c86'),
+      term: P('#0b1a33', '#eaf2ff', '#e8c45a', '#2b4c86', ['#0b1a33', '#ef5350', '#66bb6a', '#e8c45a', '#64b5f6', '#ce93d8', '#4dd0e1', '#eaf2ff', '#4a5f86', '#ff7a72', '#8fd694', '#f3d77e', '#90caf9', '#e1b6ea', '#80deea', '#ffffff']) },
+    { id: 'autumn', name: 'Осенний', dark: true, season: 'autumn', anim: 'leaves',
+      ui: U('#2b211b', '#352820', '#3f3026', '#4d3a2d', '#5f4836', '#f6ead9', '#cbb69b', '#f08a24', '#c2561a', '#6b4a2f'),
+      term: P('#241b16', '#f3e4cf', '#f08a24', '#5e4128', ['#241b16', '#e0533b', '#a7b04a', '#f0b429', '#d98c4a', '#c46b8a', '#8fb39a', '#f3e4cf', '#6e5643', '#f2735b', '#c3cc66', '#ffd060', '#f0a565', '#dd8aa6', '#a9cdb4', '#fff6e8']) },
+    { id: 'spring', name: 'Весенний', dark: false, season: 'spring', anim: 'petals',
+      ui: U('#f3faf2', '#ffffff', '#e8f4e6', '#d9ecd5', '#c3dfbe', '#1f3322', '#5b7560', '#3fa34d', '#e26d9b', '#cdebc8'),
+      term: P('#fbfffa', '#1f3322', '#3fa34d', '#d7f0d2', ['#1f3322', '#d9435f', '#2f8f3a', '#a07c00', '#2f6fbf', '#b04c9b', '#1f8f8f', '#c8d8c5', '#5b7560', '#ec5f7a', '#3fa34d', '#c69a00', '#4a8be0', '#c96bb5', '#2aa8a8', '#0f1f12']) },
+    { id: 'summer', name: 'Летний', dark: false, season: 'summer', anim: 'bubbles',
+      ui: U('#eef8fd', '#ffffff', '#e2f1fa', '#cfe7f5', '#b5d8ee', '#0f2d40', '#4d6d82', '#ff9f1c', '#0096c7', '#cfe9f7'),
+      term: P('#f8fdff', '#0f2d40', '#ff9f1c', '#cfe9f7', ['#0f2d40', '#e63946', '#2a9d8f', '#e09b00', '#0077b6', '#9b5de5', '#00a6c0', '#c4d9e4', '#4d6d82', '#ff5d6a', '#38b2a3', '#ffb703', '#0096c7', '#b388eb', '#00c2de', '#06141d']) },
+    { id: 'halloween', name: 'Хэллоуин', dark: true, season: 'halloween', anim: 'embers', fx: 'neon',
+      ui: U('#1b1222', '#22172b', '#2a1d35', '#362644', '#4a3460', '#f7ecff', '#bba6cf', '#ff7518', '#8e44ad', '#3d2a52', { glow: '0 0 10px rgba(255,117,24,.55)' }),
+      term: P('#140d1a', '#f3e6ff', '#ff7518', '#3d2a52', ['#140d1a', '#ff4d4d', '#7bd389', '#ff9a3c', '#9b7bff', '#d16bff', '#5fd3d3', '#f3e6ff', '#5a4670', '#ff7070', '#9be7a6', '#ffb366', '#b8a1ff', '#e39bff', '#8ae6e6', '#ffffff']) }
   ];
+  window.THEME_U = U; window.THEME_P = P;
+  window.registerThemes = function (list) {
+    window.THEMES_LIST = window.THEMES_LIST.filter(t => !t.custom).concat(list || []);
+    window.THEMES_BY_ID = Object.fromEntries(window.THEMES_LIST.map(t => [t.id, t]));
+  };
   window.THEMES_BY_ID = Object.fromEntries(window.THEMES_LIST.map(t => [t.id, t]));
 
   // Применить оформление ко всему окну
@@ -179,7 +200,10 @@
     document.documentElement.classList.toggle('light', !t.dark);
     document.documentElement.dataset.theme = t.id;
     document.documentElement.dataset.fx = t.fx || '';
-    r.setProperty('--bgimg', t.bg || 'none');
+    r.setProperty('--bgimg', t.bgImage ? `url("${t.bgImage}") center/cover no-repeat, ${t.bg || t.ui.bg}` : (t.bg || 'none'));
+    if (t.bgImage) document.documentElement.dataset.fx = t.fx || 'glass';
+    document.documentElement.dataset.themeAnim = t.anim || '';
+    if (window.fxAnimApply) window.fxAnimApply();
     return t;
   };
 })();

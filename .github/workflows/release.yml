@@ -60,9 +60,26 @@ jobs:
 
       - name: Сборка установщика
         if: steps.ver.outputs.skip == 'false'
-        run: npx electron-builder --win --x64 --publish never
+        shell: bash
+        run: npx electron-builder --win --x64 --publish never -c.nsisWeb.appPackageUrl=https://github.com/Dubstep2004/apex-term/releases/download/v${{ steps.ver.outputs.version }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Самопроверка на Windows (локальный терминал, Hello, RDP, WSL, COM)
+        if: steps.ver.outputs.skip == 'false'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist/win-unpacked -Filter "*.exe" | Where-Object { $_.Name -notmatch 'Uninstall' } | Select-Object -First 1
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test=$PWD\selftest.json","--user-data-dir=$env:RUNNER_TEMP\apexud" -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); "timeout" }
+          if (Test-Path selftest.json) {
+            $r = Get-Content selftest.json -Raw | ConvertFrom-Json
+            "## Самопроверка APEX Term на Windows" >> $env:GITHUB_STEP_SUMMARY
+            "| | Проверка | Результат |" >> $env:GITHUB_STEP_SUMMARY
+            "|---|---|---|" >> $env:GITHUB_STEP_SUMMARY
+            foreach ($x in $r) { $i = @{ok='✅';fail='❌';warn='⚠️'}[$x.ok]; "| $i | $($x.name) | $($x.info -replace '\|','/') |" >> $env:GITHUB_STEP_SUMMARY; "$($x.ok)  $($x.name): $($x.info)" }
+          } else { "selftest.json не создан" }
 
       - name: Описание релиза с цветными метками
         if: steps.ver.outputs.skip == 'false'
@@ -78,4 +95,7 @@ jobs:
           name: APEX Term ${{ steps.ver.outputs.version }}
           body_path: notes.md
           make_latest: true
-          files: dist/APEX-Term-Setup-*.exe
+          files: |
+            dist/APEX-Term-Setup-*.exe
+            dist/nsis-web/APEX-Term-Web-Setup-*.exe
+            dist/nsis-web/*.nsis.7z
