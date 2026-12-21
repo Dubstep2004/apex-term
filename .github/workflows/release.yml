@@ -72,7 +72,7 @@ jobs:
         run: |
           $exe = Get-ChildItem dist/win-unpacked -Filter "*.exe" | Where-Object { $_.Name -notmatch 'Uninstall' } | Select-Object -First 1
           $p = Start-Process -FilePath $exe.FullName -ArgumentList "--self-test=$PWD\selftest.json","--user-data-dir=$env:RUNNER_TEMP\apexud" -PassThru
-          if (-not $p.WaitForExit(90000)) { $p.Kill(); "timeout" }
+          if (-not $p.WaitForExit(100000)) { $p.Kill(); "timeout" }
           if (Test-Path selftest.json) {
             $r = Get-Content selftest.json -Raw | ConvertFrom-Json
             "## Самопроверка APEX Term на Windows" >> $env:GITHUB_STEP_SUMMARY

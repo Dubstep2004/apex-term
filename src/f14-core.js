@@ -594,3 +594,45 @@ window.EXTRA_TOOL_GROUPS = () => [
 sftpEmpty();
 window.addEventListener('load', () => { setTimeout(() => { if (window.ach && S && !S.locked) { checkCountAch(); checkTimeAch(); } }, 4000); });
 boot();
+
+// ================= Красивое окно «Что нового» при обновлении =================
+const TAG_BY_LABEL = { 'НОВОЕ': 'new', 'УЛУЧШЕНО': 'imp', 'ИСПРАВЛЕНО': 'fix', 'БЕЗОПАСНОСТЬ': 'sec' };
+function parseReleaseNotes(md) {
+  const txt = String(md || '');
+  const title = ((txt.match(/<h2[^>]*>([\s\S]*?)<\/h2>/) || [])[1] || '').replace(/<[^>]+>/g, '').trim();
+  const date = ((txt.match(/<p align="center">(\d{1,2}\.\d{1,2}\.\d{4})<\/p>/) || [])[1] || '');
+  const items = [], files = []; let more = '';
+  for (const raw of txt.split('\n')) {
+    const l = raw.trim();
+    const m = l.match(/^!\[([^\]]+)\]\([^)]*\)\s*(.+)$/);
+    if (m) { items.push([TAG_BY_LABEL[m[1].toUpperCase()] || 'new', m[2].replace(/\s+$/, '')]); continue; }
+    const f = l.match(/^(?:\*\*|<b>)([^*<]+\.exe)(?:\*\*|<\/b>)\s*—\s*(.+)$/);
+    if (f) { files.push([f[1], f[2].replace(/<[^>]+>/g, '').replace(/[`*]/g, '')]); continue; }
+    const c = l.match(/Все изменения:\**\s*(https:\/\/\S+)/); if (c) more = c[1];
+  }
+  return { title, date, items, files, more };
+}
+function showReleaseNotes(info) {
+  const n = parseReleaseNotes(info.notes);
+  const counts = {}; n.items.forEach(([t]) => counts[t] = (counts[t] || 0) + 1);
+  const groups = [['new', '✨ Новое'], ['imp', '⚡ Улучшено'], ['fix', '🔧 Исправлено'], ['sec', '🛡 Безопасность']];
+  const body = h('div', { class: 'rn' },
+    h('div', { class: 'rnhead' }, h('i', { class: 'ico ico-logo rnlogo' }), h('div', {},
+      h('div', { class: 'rnver' }, `APEX Term ${info.latest}`), h('div', { class: 'rntitle' }, n.title.replace(/^APEX Term [\d.]+\s*—\s*/, '') || 'Новая версия'),
+      h('div', { class: 'rnmeta' }, n.date ? h('span', {}, '📅 ' + n.date) : null, h('span', {}, `у вас ${APP.version} → ${info.latest}`))),
+      h('div', { class: 'rncounts' }, groups.filter(([k]) => counts[k]).map(([k]) => { const g = CHANGELOG_TAGS[k]; return h('span', { class: 'rncount', style: `--c:${g.color}` }, h('b', {}, counts[k]), g.label); }))),
+    h('div', { class: 'rnlist' }, ...(n.items.length ? groups.filter(([k]) => counts[k]).map(([k, t]) => h('div', { class: 'rngroup' }, h('div', { class: 'rngtitle', style: `color:${CHANGELOG_TAGS[k].color}` }, t),
+      ...n.items.filter(x => x[0] === k).map(([tg, text]) => h('div', { class: 'rnitem', style: `--c:${CHANGELOG_TAGS[tg].color}` }, tagEl(tg), h('span', {}, text)))))
+      : [h('pre', { class: 'toolout' }, String(info.notes || '').replace(/<[^>]+>/g, '').slice(0, 3000))])),
+    n.files.length ? h('div', { class: 'rnfiles' }, ...n.files.map(([f, d]) => h('div', { class: 'rnfile' + (/web/i.test(f) ? '' : ' main') }, h('span', { class: 'rnficon' }, /web/i.test(f) ? '🌐' : '📦'), h('div', {}, h('b', {}, f), h('div', { class: 'dim small' }, d))))) : null);
+  const d = h('div', { class: 'modal show', style: 'z-index:62' }, h('div', { class: 'dlg wide rndlg' },
+    h('div', { class: 'dlgtitle' }, `🎉 Что нового в ${info.latest}`, h('button', { class: 'x', onclick: () => d.remove() }, '✕')),
+    h('div', { class: 'dlgbody' }, body),
+    h('div', { class: 'dlgfoot' },
+      info.url ? h('button', { class: 'btn ok big', onclick: () => { d.remove(); installUpdate(); } }, '⬇ Скачать и установить') : null,
+      info.page ? h('button', { class: 'btn', onclick: () => api.openUrl(n.more || info.page) }, '🐙 Открыть на GitHub') : null,
+      h('button', { class: 'btn', onclick: () => d.remove() }, 'Позже'))));
+  d.addEventListener('keydown', e => { if (e.key === 'Escape') d.remove(); });
+  document.body.append(d); if (window.i18nApply) i18nApply(d);
+}
+$('#updNews').onclick = () => updInfo && showReleaseNotes(updInfo);

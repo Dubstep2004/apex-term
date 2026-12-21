@@ -351,8 +351,9 @@ function wslList() {
   return new Promise(res => {
     const exe = wslExe(); if (!exe || !fs.existsSync(exe)) return res([]);
     const p = spawn(exe, ['-l', '-q'], { windowsHide: true }); const ch = [];
-    p.stdout.on('data', d => ch.push(d)); p.on('error', () => res([]));
-    p.on('close', () => { const b = Buffer.concat(ch); const t = b.includes(0) ? b.toString('utf16le') : b.toString('utf8'); res(t.split(/\r?\n/).map(x => x.replace(/\0/g, '').trim()).filter(Boolean)); });
+    const t = setTimeout(() => { try { p.kill(); } catch { } res([]); }, 6000);
+    p.stdout.on('data', d => ch.push(d)); p.on('error', () => { clearTimeout(t); res([]); });
+    p.on('close', () => { clearTimeout(t); const b = Buffer.concat(ch); const t = b.includes(0) ? b.toString('utf16le') : b.toString('utf8'); res(t.split(/\r?\n/).map(x => x.replace(/\0/g, '').trim()).filter(Boolean)); });
   });
 }
 
@@ -366,9 +367,10 @@ function runPs(script, ms = 20000) {
     p.on('close', code => { clearTimeout(t); res({ ok: code === 0, out: (o || e).trim() }); });
   });
 }
-async function selfTest() {
+const withTimeout = (p, ms, name) => Promise.race([p, new Promise(res => setTimeout(() => res({ __timeout: name }), ms))]);
+async function selfTest(onStep) {
   const R = [];
-  const add = (name, ok, info) => R.push({ name, ok: ok === true ? 'ok' : ok === false ? 'fail' : ok, info: String(info || '').slice(0, 300) });
+  const add = (name, ok, info) => { R.push({ name, ok: ok === true ? 'ok' : ok === false ? 'fail' : ok, info: String(info || '').slice(0, 300) }); if (onStep) try { onStep(R); } catch { } };
   add('Программа', true, `APEX Term ${app.getVersion()} · Electron ${process.versions.electron} · ${os.type()} ${os.release()} ${process.arch}`);
   try { fs.mkdirSync(app.getPath('userData'), { recursive: true }); const f = path.join(app.getPath('userData'), '.selftest'); fs.writeFileSync(f, 'ok'); fs.unlinkSync(f); add('Папка данных доступна для записи', true, app.getPath('userData')); } catch (e) { add('Папка данных доступна для записи', false, e.message); }
   try { const { safeStorage } = require('electron'); add('Шифрование Windows (DPAPI)', safeStorage.isEncryptionAvailable(), safeStorage.isEncryptionAvailable() ? 'доступно' : 'недоступно'); } catch (e) { add('Шифрование Windows (DPAPI)', false, e.message); }
@@ -394,12 +396,12 @@ $op=[Windows.Security.Credentials.UI.UserConsentVerifier]::CheckAvailabilityAsyn
 $t=$asTask.MakeGenericMethod([Windows.Security.Credentials.UI.UserConsentVerifierAvailability]).Invoke($null,@($op));$t.Wait(-1)|Out-Null;$t.Result`);
     const hv = { Available: 'готов (PIN / отпечаток / лицо)', DeviceNotPresent: 'API работает, но устройства Windows Hello нет', NotConfiguredForUser: 'API работает, Windows Hello не настроен в параметрах Windows', DisabledByPolicy: 'отключён политикой', DeviceBusy: 'устройство занято' }[hello.out] || hello.out;
     add('Windows Hello', hello.ok ? (hello.out === 'Available' ? true : 'warn') : false, hv);
-    const w = await wslList(); add('WSL', w.length ? true : 'warn', w.length ? 'дистрибутивы: ' + w.join(', ') : 'не установлен (нужен для WSL и Mosh)');
+    const w = await withTimeout(wslList(), 8000, 'wsl') ; if (w.__timeout) { add('WSL', 'warn', 'нет ответа за 8 с'); } else add('WSL', w.length ? true : 'warn', w.length ? 'дистрибутивы: ' + w.join(', ') : 'не установлен (нужен для WSL и Mosh)');
     add('VNC-клиент', findVnc() ? true : 'warn', findVnc() || 'не найден — поставьте TightVNC / RealVNC / UltraVNC или укажите путь в настройках');
   }
-  try { const sp = require('serialport'); const ports = await sp.SerialPort.list(); add('COM-порты (Serial)', true, ports.length ? ports.map(p => p.path).join(', ') : 'модуль работает, портов нет'); } catch (e) { add('COM-порты (Serial)', false, e.message); }
+  try { const sp = require('serialport'); const ports = await withTimeout(sp.SerialPort.list(), 8000, 'serial'); if (ports.__timeout) throw new Error('нет ответа за 8 с'); add('COM-порты (Serial)', true, ports.length ? ports.map(p => p.path).join(', ') : 'модуль работает, портов нет'); } catch (e) { add('COM-порты (Serial)', false, e.message); }
   try { require('basic-ftp'); add('FTP-модуль', true, 'basic-ftp'); } catch (e) { add('FTP-модуль', false, e.message); }
-  try { const { net: enet } = require('electron'); const r = await enet.fetch('https://api.github.com/repos/Dubstep2004/apex-term', { headers: { 'User-Agent': 'APEX-Term' } }); add('Связь с GitHub (обновления)', r.ok, 'HTTP ' + r.status); } catch (e) { add('Связь с GitHub (обновления)', 'warn', friendlyErr(e)); }
+  try { const { net: enet } = require('electron'); const r = await withTimeout(enet.fetch('https://api.github.com/repos/Dubstep2004/apex-term', { headers: { 'User-Agent': 'APEX-Term' } }), 10000, 'gh'); if (r.__timeout) throw new Error('нет ответа за 10 с'); add('Связь с GitHub (обновления)', r.ok, 'HTTP ' + r.status); } catch (e) { add('Связь с GitHub (обновления)', 'warn', friendlyErr(e)); }
   return R;
 }
 
@@ -677,7 +679,9 @@ function selfTestCli(ctx) {
   const a = process.argv.find(x => /^--self-test=/.test(x)); if (!a) return false;
   C = C || ctx;
   const out = a.slice('--self-test='.length);
-  selfTest().then(r => { fs.writeFileSync(out, JSON.stringify(r, null, 2)); app.exit(0); }, e => { fs.writeFileSync(out, JSON.stringify([{ name: 'self-test', ok: 'fail', info: e.message }])); app.exit(1); });
+  const write = r => { try { fs.writeFileSync(out, JSON.stringify(r, null, 2)); } catch { } };
+  setTimeout(() => app.exit(2), 75000);
+  selfTest(write).then(r => { write(r); app.exit(0); }, e => { fs.writeFileSync(out, JSON.stringify([{ name: 'self-test', ok: 'fail', info: e.message }])); app.exit(1); });
   return true;
 }
 

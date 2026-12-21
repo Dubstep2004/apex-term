@@ -537,3 +537,24 @@ body.noanim *,body.noanim *::before,body.noanim *::after{animation:none!importan
 .themeed .line select{width:150px!important;flex:none}
 .themeed>.line input{max-width:320px}
 .node .nico b.mid,.tab .nico b.mid{font-size:9px}
+.rndlg{width:760px}
+.rndlg .dlgbody{padding:0;max-height:70vh;overflow:auto}
+.rnhead{display:grid;grid-template-columns:72px 1fr;gap:14px;align-items:center;padding:20px 22px 16px;background:linear-gradient(135deg,color-mix(in srgb,var(--acc) 28%,var(--bg2)),var(--bg2) 70%);border-bottom:1px solid var(--line)}
+.rnlogo{width:72px!important;height:72px!important;filter:drop-shadow(0 6px 14px rgba(0,0,0,.4))}
+.rnver{font-size:24px;font-weight:700;letter-spacing:.3px}
+.rntitle{font-size:15px;margin-top:2px}
+.rnmeta{display:flex;gap:14px;margin-top:6px;font-size:12px;color:var(--dim)}
+.rncounts{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+.rncount{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;border-radius:14px;font-size:11px;font-weight:600;letter-spacing:.4px;background:color-mix(in srgb,var(--c) 18%,transparent);border:1px solid color-mix(in srgb,var(--c) 60%,transparent);color:var(--text)}
+.rncount b{background:var(--c);color:#fff;border-radius:10px;min-width:20px;text-align:center;padding:1px 6px}
+.rnlist{padding:12px 18px 6px}
+.rngroup{margin-bottom:12px}
+.rngtitle{font-weight:700;font-size:13px;margin:4px 0 6px}
+.rnitem{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;margin:4px 0;border-radius:8px;background:var(--bg3);border-left:3px solid var(--c);line-height:1.45;animation:tabIn .25s ease-out both}
+.rnitem .ctag{flex:none;margin-top:1px}
+.rnitem:nth-child(2){animation-delay:.03s}.rnitem:nth-child(3){animation-delay:.06s}.rnitem:nth-child(4){animation-delay:.09s}.rnitem:nth-child(5){animation-delay:.12s}
+.rnfiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 18px 16px}
+.rnfile{display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:8px;background:var(--bg3);border:1px solid var(--line)}
+.rnfile.main{border-color:var(--acc)}
+.rnficon{font-size:24px}
+.btn.big{padding:7px 18px;font-weight:600}
