@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Установщик APEX Term: одна программа на два варианта.
+       Полный: в конец exe дописан zip с программой. Веб: zip скачивается с GitHub Releases. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>ApexSetup</AssemblyName>
+    <RootNamespace>ApexSetup</RootNamespace>
+    <ApplicationIcon>..\build\icon.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AppVersion Condition="'$(AppVersion)' == ''">0.0.0</AppVersion>
+    <Version>$(AppVersion)</Version>
+    <InformationalVersion>$(AppVersion)</InformationalVersion>
+    <Product>APEX Term Setup</Product>
+    <Company>APEX</Company>
+    <Copyright>© 2026 APEX</Copyright>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Net.Http" />
+    <AssemblyMetadata Include="PackageSha256" Value="$(PackageSha256)" />
+    <AssemblyMetadata Include="PackageSize" Value="$(PackageSize)" />
+    <AssemblyMetadata Include="UnpackedSize" Value="$(UnpackedSize)" />
+    <EmbeddedResource Include="..\src\img\logo.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="..\build\license.txt" LogicalName="license.txt" />
+  </ItemGroup>
+</Project>

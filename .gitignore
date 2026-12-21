@@ -3,3 +3,5 @@ dist/
 *.log
 .DS_Store
 notes.md
+installer/bin
+installer/obj
