@@ -1,0 +1,40 @@
+name: Installer screenshots
+
+# Собирает установщик, проходит мастер установки на Windows и фотографирует каждый шаг.
+# Скриншоты сохраняются в docs/installer/.
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/installer-shots.yml', 'scripts/installer-shots.ps1']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Сборка установщика
+        run: npx electron-builder --win nsis --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Пройти мастер установки и снять скриншоты
+        shell: pwsh
+        run: ./scripts/installer-shots.ps1
+      - name: Сохранить скриншоты в репозиторий
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
+          mkdir -p docs/installer && rm -f docs/installer/*.png && cp shots/*.png docs/installer/
+          git add docs/installer
+          git commit -m "Скриншоты установщика [skip ci]" || echo "без изменений"
+          git push origin HEAD:main
