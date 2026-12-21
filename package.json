@@ -53,8 +53,7 @@
           ]
         }
       ],
-      "signAndEditExecutable": true,
-      "publisherName": "APEX"
+      "signAndEditExecutable": true
     },
     "nsis": {
       "oneClick": false,

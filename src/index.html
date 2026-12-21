@@ -37,6 +37,15 @@
   <button class="tb" id="tbExit" title="Выход"><i class="ico ico-exit"></i><span>Выход</span></button>
 </div>
 
+<div id="updbar" hidden>
+  <i class="ico ico-news sm"></i>
+  <span class="updtxt">Вышла новая версия <b id="updVer"></b> на GitHub</span>
+  <span id="updProg" hidden><span class="pbar"><span id="updFill"></span></span><span id="updPct"></span></span>
+  <button class="ubtn primary" id="updInstall">⬇ Обновить сейчас</button>
+  <button class="ubtn" id="updNews">Что нового</button>
+  <button class="ubtn" id="updGh">Открыть на GitHub</button>
+  <button class="ubtn x" id="updHide" title="Напомнить позже">✕</button>
+</div>
 <div id="main">
   <!-- Левая панель -->
   <div id="side">
@@ -222,7 +231,13 @@
       <div class="setpane" id="set-general">
         <label class="chk"><input type="checkbox" id="setConfirm"> Спрашивать перед закрытием вкладки</label>
         <label class="chk"><input type="checkbox" id="setRestore"> При запуске открывать сессии, которые были открыты</label>
-        <label class="chk"><input type="checkbox" id="setUpdates"> Проверять обновления при запуске</label>
+        <hr>
+        <div class="updsec">
+          <div class="updsec-h"><i class="ico ico-github sm"></i><b>Обновления с GitHub</b></div>
+          <label class="chk"><input type="checkbox" id="setUpdates"> Проверять обновления автоматически (при запуске и раз в 6 часов)</label>
+          <div class="updsec-row"><span id="updState">Ещё не проверялось</span><button class="btn" id="updCheckNow">🔄 Проверить сейчас</button></div>
+          <small class="dim">Источник: github.com/Dubstep2004/apex-term/releases</small>
+        </div>
         <hr>
         <div class="secbtns"><button class="btn" id="setExport">Сохранить список сессий в файл</button><button class="btn" id="setImport2">Импорт из MobaXterm</button></div>
       </div>

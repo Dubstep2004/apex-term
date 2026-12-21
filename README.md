@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="build/icon.png" width="120" alt="APEX Term">
+<img src="build/icon.png" width="140" alt="APEX Term">
 
 # APEX Term
 
@@ -16,7 +16,7 @@
 
 ### [⬇️ Скачать последнюю версию](https://github.com/Dubstep2004/apex-term/releases/latest)
 
-<img src="docs/screenshots/terminal.png" width="900" alt="APEX Term — терминал и мониторинг сервера">
+<img src="docs/screenshots/update.png" width="900" alt="APEX Term — терминал, мониторинг и плашка обновления">
 
 </div>
 
@@ -75,12 +75,13 @@
 </td>
 <td valign="top">
 
-### 🧰 Инструменты
+### 🧰 Инструменты и обновления
 - Генератор SSH-ключей
 - Проверка порта (22, 443, 2053…)
 - Генератор паролей
 - Быстрые команды — свои кнопки
 - **Импорт сессий из MobaXterm** в один клик
+- Проверка обновлений на GitHub и плашка **«Вышла новая версия»** — обновление в один клик
 
 </td>
 </tr>
@@ -99,6 +100,8 @@
 | <img src="docs/screenshots/jump.png" width="440"> | <img src="docs/screenshots/whatsnew.png" width="440"> |
 | **Генератор SSH-ключей** | **Блокировка** |
 | <img src="docs/screenshots/keygen.png" width="440"> | <img src="docs/screenshots/lock.png" width="440"> |
+| **Сплит и МультиВвод** | **Обновления с GitHub** |
+| <img src="docs/screenshots/split.png" width="440"> | <img src="docs/screenshots/settings.png" width="440"> |
 
 </div>
 

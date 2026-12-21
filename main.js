@@ -724,3 +724,32 @@ ipcMain.handle('update:check', async () => {
   } catch (e) { return { ok: false, error: 'Нет связи с GitHub' }; }
 });
 ipcMain.handle('open:url', (_e, u) => { if (/^https:\/\//.test(u)) shell.openExternal(u); });
+
+// ---------- Скачать и запустить установщик обновления ----------
+let updDownloading = false;
+ipcMain.handle('update:install', async (_e, url, version) => {
+  if (updDownloading) return { ok: false, error: 'Уже скачивается' };
+  if (!/^https:\/\/github\.com\/Dubstep2004\/apex-term\/releases\/download\//.test(url)) return { ok: false, error: 'Неверная ссылка обновления' };
+  updDownloading = true;
+  try {
+    const r = await enet.fetch(url, { headers: { 'User-Agent': 'APEX-Term' } });
+    if (!r.ok) throw new Error('GitHub ответил ' + r.status);
+    const total = +r.headers.get('content-length') || 0;
+    const file = path.join(app.getPath('temp'), `APEX-Term-Setup-${version}.exe`);
+    const out = fs.createWriteStream(file);
+    const reader = r.body.getReader();
+    let done = 0, last = 0;
+    for (;;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      out.write(Buffer.from(value)); done += value.length;
+      if (Date.now() - last > 200) { last = Date.now(); send('update:progress', { done, total }); }
+    }
+    await new Promise(res => out.end(res));
+    send('update:progress', { done: total || done, total: total || done });
+    spawn(file, [], { detached: true, stdio: 'ignore' }).unref();
+    setTimeout(() => app.quit(), 800);
+    return { ok: true };
+  } catch (e) { return { ok: false, error: e.message }; }
+  finally { updDownloading = false; }
+});

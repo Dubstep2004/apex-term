@@ -758,19 +758,44 @@ function renderVersions() {
     h('span', { class: 'ccounts' }, Object.keys(CHANGELOG_TAGS).filter(t => r.items.some(i => i[0] === t)).map(t => h('i', { class: 'cdot', title: CHANGELOG_TAGS[t].label, style: `background:${CHANGELOG_TAGS[t].color}` }))),
     r.v === APP.version ? h('span', { class: 'cur' }, '● установлена') : null)));
 }
-let updInfo = null;
-async function checkUpdates(silent) {
-  if (!silent) $('#verUpd').textContent = 'Проверка обновлений…';
-  const r = await api.checkUpdate();
-  const el = $('#verUpd'); el.className = '';
-  if (!r.ok) { if (!silent) el.textContent = r.error; return; }
-  if (r.latest && cmpVer(r.latest, APP.version) > 0) {
-    updInfo = r; el.className = 'new'; el.textContent = `Доступна версия ${r.latest}! `;
-    el.append(h('a', { href: '#', onclick: e => { e.preventDefault(); api.openUrl(r.url); } }, 'Скачать установщик'));
-    $$('.settab[data-set=versions]').forEach(b => { if (!b.querySelector('.tag-new')) b.append(h('span', { class: 'tag-new' }, 'NEW')); });
-    if (silent) toast(`Вышла новая версия APEX Term ${r.latest} — Настройки → Версии`, 6000);
-  } else el.textContent = 'У вас последняя версия ✔';
+let updInfo = null, updChecked = null;
+function showUpdBar(r) {
+  if (set().updSkip === r.latest) return;
+  $('#updVer').textContent = r.latest;
+  $('#updbar').hidden = false; document.documentElement.style.setProperty('--updh', '38px'); requestAnimationFrame(fitAll);
 }
+function hideUpdBar() { $('#updbar').hidden = true; document.documentElement.style.setProperty('--updh', '0px'); requestAnimationFrame(fitAll); }
+async function checkUpdates(silent) {
+  const st = $('#updState'), vu = $('#verUpd');
+  if (!silent) { st.textContent = vu.textContent = 'Проверяю GitHub…'; st.className = vu.className = ''; }
+  const r = await api.checkUpdate();
+  updChecked = new Date();
+  const when = ' · проверено ' + updChecked.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
+  if (!r.ok) { if (!silent) st.textContent = vu.textContent = r.error + when; return; }
+  if (r.latest && cmpVer(r.latest, APP.version) > 0) {
+    updInfo = r;
+    st.className = vu.className = 'new';
+    st.textContent = `Доступна версия ${r.latest}`; vu.textContent = `Доступна версия ${r.latest}! `;
+    vu.append(h('a', { href: '#', onclick: e => { e.preventDefault(); installUpdate(); } }, 'Обновить сейчас'));
+    $$('.settab[data-set=versions]').forEach(b => { if (!b.querySelector('.tag-new')) b.append(h('span', { class: 'tag-new' }, 'NEW')); });
+    showUpdBar(r);
+  } else { st.textContent = vu.textContent = `У вас последняя версия ${APP.version} ✔` + when; }
+}
+async function installUpdate() {
+  if (!updInfo) return;
+  if (!/\/releases\/download\//.test(updInfo.url)) return api.openUrl(updInfo.page);
+  if (!confirm(`Скачать APEX Term ${updInfo.latest} и установить? Программа закроется, сессии сохранятся.`)) return;
+  $('#updVer').textContent = updInfo.latest; $('#updbar').hidden = false; document.documentElement.style.setProperty('--updh', '38px'); $('#updProg').hidden = false; $('#updInstall').disabled = true; $('#updInstall').textContent = 'Скачиваю…';
+  const r = await api.installUpdate(updInfo.url, updInfo.latest);
+  if (!r.ok) { toast('Не удалось обновиться: ' + r.error, 6000); $('#updInstall').disabled = false; $('#updInstall').textContent = '⬇ Обновить сейчас'; $('#updProg').hidden = true; }
+}
+api.onUpdProgress(p => { const pct = p.total ? Math.round(100 * p.done / p.total) : 0; $('#updFill').style.width = pct + '%'; $('#updPct').textContent = p.total ? `${pct}% · ${fmtBytes(p.done)} из ${fmtBytes(p.total)}` : fmtBytes(p.done); });
+$('#updInstall').onclick = installUpdate;
+$('#updNews').onclick = () => updInfo && menuAlert(`Что нового в ${updInfo.latest}`, (updInfo.notes || '').replace(/!\[[^\]]*\]\(https:\/\/img\.shields\.io\/badge\/([^-)]*)[^)]*\)/g, (m, l) => '[' + decodeURIComponent(l) + ']').replace(/<[^>]+>/g, '').split('\n').map(l => l.replace(/^#+\s*/, '').trim()).filter(l => l && !/^\|/.test(l)).slice(0, 30));
+$('#updGh').onclick = () => updInfo && api.openUrl(updInfo.page);
+$('#updHide').onclick = () => { if (updInfo) saveSettings({ updSkip: updInfo.latest }); hideUpdBar(); toast('Напомню о следующей версии. Обновиться можно в Настройки → Общие.'); };
+$('#updCheckNow').onclick = () => checkUpdates();
+setInterval(() => { if (S && set().checkUpdates !== false) checkUpdates(true); }, 6 * 3600 * 1000);
 function setTab(k) { $$('.settab').forEach(b => b.classList.toggle('sel', b.dataset.set === k)); $$('.setpane').forEach(p => p.hidden = p.id !== 'set-' + k); if (k === 'versions') checkUpdates(); }
 $$('.settab').forEach(b => b.onclick = () => setTab(b.dataset.set));
 function openSettings(tab = 'general') {
