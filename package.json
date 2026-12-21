@@ -1,6 +1,6 @@
 {
   "name": "apex-term",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "description": "SSH/SFTP клиент",
   "main": "main.js",
   "scripts": {

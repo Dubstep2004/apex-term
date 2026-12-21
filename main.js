@@ -1202,6 +1202,8 @@ ipcMain.handle('transfer:import', async (_e, password, mode) => {
 });
 
 // ---------- Windows Hello (PIN, отпечаток, лицо) ----------
+// Текст окна передаётся кодами символов: PowerShell читает stdin в кодировке OEM (866),
+// и русские буквы превращались в «кракозябры».
 function helloVerify(message) {
   return new Promise(res => {
     if (process.platform !== 'win32') return res({ ok: false, error: 'Windows Hello есть только в Windows' });
@@ -1213,7 +1215,7 @@ function Await($op, $t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @(
 [Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime] | Out-Null
 $a = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::CheckAvailabilityAsync()) ([Windows.Security.Credentials.UI.UserConsentVerifierAvailability])
 if ($a -ne 'Available') { Write-Output "NA:$a"; exit }
-$r = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync('${String(message).replace(/'/g, "''")}')) ([Windows.Security.Credentials.UI.UserConsentVerificationResult])
+$r = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync((-join [char[]](${Array.from(String(message), c => c.charCodeAt(0)).join(',')})))) ([Windows.Security.Credentials.UI.UserConsentVerificationResult])
 Write-Output "R:$r"`;
     const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], { windowsHide: true });
     let out = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);
