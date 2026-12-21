@@ -61,13 +61,21 @@ jobs:
       - name: Сборка установщика
         if: steps.ver.outputs.skip == 'false'
         shell: bash
-        run: npx electron-builder --win --x64 --publish never -c.nsisWeb.appPackageUrl=https://github.com/Dubstep2004/apex-term/releases/download/v${{ steps.ver.outputs.version }}
+        run: npx electron-builder --win --x64 --publish never -c.nsisWeb.appPackageUrl=https://github.com/Dubstep2004/apex-term/releases/download/v${{ steps.ver.outputs.version }}/apex-term-${{ steps.ver.outputs.version }}-x64.nsis.7z
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
       - name: Проверка, что все файлы попали в сборку
         if: steps.ver.outputs.skip == 'false'
         run: node scripts/verify-package.js dist/win-unpacked/resources/app.asar
+
+      - name: Проверка веб-установщика (ссылка на пакет)
+        if: steps.ver.outputs.skip == 'false'
+        shell: bash
+        run: |
+          V=${{ steps.ver.outputs.version }}
+          test -f "dist/nsis-web/apex-term-$V-x64.nsis.7z" || { echo "Нет пакета apex-term-$V-x64.nsis.7z"; ls dist/nsis-web; exit 1; }
+          echo "Пакет на месте: apex-term-$V-x64.nsis.7z"
 
       - name: Самопроверка на Windows (локальный терминал, Hello, RDP, WSL, COM)
         if: steps.ver.outputs.skip == 'false'
