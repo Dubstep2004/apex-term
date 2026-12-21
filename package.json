@@ -1,0 +1,93 @@
+{
+  "name": "apex-term",
+  "version": "1.1.0",
+  "description": "SSH/SFTP клиент",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --x64 --publish never",
+    "notes": "node scripts/release-notes.js",
+    "release": "node scripts/release.js"
+  },
+  "author": "APEX",
+  "dependencies": {
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "iconv-lite": "^0.7.3",
+    "ssh2": "^2.0.0"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^26.18.0"
+  },
+  "productName": "APEX Term",
+  "build": {
+    "appId": "com.apex.term",
+    "productName": "APEX Term",
+    "npmRebuild": false,
+    "asar": true,
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**",
+      "build/icon.png",
+      "node_modules/**",
+      "!node_modules/cpu-features/**",
+      "!node_modules/ssh2/lib/protocol/crypto/build/**",
+      "!node_modules/**/*.map",
+      "!node_modules/@xterm/xterm/src/**"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": true,
+      "publisherName": "APEX"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "APEX Term",
+      "runAfterFinish": true,
+      "license": "build/license.txt",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerSidebar": "build/installerSidebar.bmp",
+      "uninstallerSidebar": "build/installerSidebar.bmp",
+      "installerLanguages": [
+        "ru_RU"
+      ],
+      "language": "1049",
+      "menuCategory": false,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "APEX-Term-Setup-${version}.exe",
+      "uninstallDisplayName": "APEX Term ${version}"
+    },
+    "portable": {
+      "artifactName": "APEX-Term-Portable-${version}.exe"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dubstep2004/apex-term.git"
+  },
+  "homepage": "https://github.com/Dubstep2004/apex-term",
+  "license": "MIT"
+}

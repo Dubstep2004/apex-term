@@ -1,0 +1,57 @@
+name: Release
+
+# Как выпустить версию:
+#  1) добавь версию наверх src/changelog.js и подними "version" в package.json
+#  2) запусти: npm run release   (создаст тег vX.Y.Z и отправит на GitHub)
+#  либо вручную: Actions → Release → Run workflow
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Версия из package.json
+        id: ver
+        shell: bash
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/* && "${GITHUB_REF_NAME#v}" != "$V" ]]; then
+            echo "::error::Тег $GITHUB_REF_NAME не совпадает с версией $V в package.json"; exit 1
+          fi
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Сборка установщика и портативной версии
+        run: npx electron-builder --win --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Описание релиза с цветными метками
+        shell: bash
+        run: node scripts/release-notes.js "${{ steps.ver.outputs.version }}" > notes.md
+
+      - name: Публикация релиза
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: APEX Term ${{ steps.ver.outputs.version }}
+          body_path: notes.md
+          make_latest: true
+          files: |
+            dist/APEX-Term-Setup-*.exe
+            dist/APEX-Term-Portable-*.exe

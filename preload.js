@@ -1,0 +1,62 @@
+const { contextBridge, ipcRenderer, webUtils, clipboard } = require('electron');
+const inv = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
+const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, ...a) => fn(...a));
+
+contextBridge.exposeInMainWorld('api', {
+  getStore: inv('store:get'),
+  saveSession: inv('session:save'),
+  deleteSession: inv('session:delete'),
+  moveSession: inv('session:move'),
+  addFolder: inv('folder:add'),
+  renameFolder: inv('folder:rename'),
+  deleteFolder: inv('folder:delete'),
+  saveSettings: inv('settings:save'),
+  pickKey: inv('dialog:key'),
+  importMoba: inv('import:moba'),
+  exportJson: inv('export:json'),
+  forgetHost: inv('knownhost:forget'),
+
+  unlock: inv('master:unlock'),
+  setMaster: inv('master:set'),
+  removeMaster: inv('master:remove'),
+  lock: inv('master:lock'),
+
+  connect: inv('ssh:connect'),
+  telnet: inv('telnet:connect'),
+  rdp: inv('rdp:open'),
+  tunnelList: inv('tunnel:list'),
+  tunnelSave: inv('tunnel:save'),
+  tunnelDelete: inv('tunnel:delete'),
+  tunnelStart: inv('tunnel:start'),
+  tunnelStop: inv('tunnel:stop'),
+  onTunnels: on('tunnel:update'),
+  appInfo: inv('app:info'),
+  keygen: inv('tool:keygen'),
+  saveKey: inv('tool:saveKey'),
+  portCheck: inv('tool:port'),
+  checkUpdate: inv('update:check'),
+  openUrl: inv('open:url'),
+  onMinimize: on('win:minimize'),
+  write: (id, d) => ipcRenderer.send('ssh:write', id, d),
+  resize: (id, c, r) => ipcRenderer.send('ssh:resize', id, c, r),
+  close: (id) => ipcRenderer.send('ssh:close', id),
+  onData: on('ssh:data'),
+  onClosed: on('ssh:closed'),
+  onNotice: on('ssh:notice'),
+
+  monToggle: (v) => ipcRenderer.send('mon:toggle', v),
+  onMon: on('mon:data'),
+
+  sftpList: inv('sftp:list'),
+  sftpDownload: inv('sftp:download'),
+  sftpUpload: inv('sftp:upload'),
+  sftpMkdir: inv('sftp:mkdir'),
+  sftpRename: inv('sftp:rename'),
+  sftpDelete: inv('sftp:delete'),
+  sftpRead: inv('sftp:readText'),
+  sftpWrite: inv('sftp:writeText'),
+  onProgress: on('sftp:progress'),
+  clipRead: () => clipboard.readText(),
+  clipWrite: (t) => clipboard.writeText(t),
+  pathForFile: (f) => webUtils.getPathForFile(f)
+});

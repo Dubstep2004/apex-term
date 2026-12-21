@@ -1,0 +1,934 @@
+// APEX Term — интерфейс
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+function h(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'style') e.style.cssText = v;
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k.nodeType ? k : document.createTextNode(k));
+  return e;
+}
+const ico = (n, cls = 'sm') => h('i', { class: `ico ico-${n} ${cls}` });
+function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = 'none', ms); }
+const fmtBytes = b => { if (b == null) return '—'; const u = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ']; let i = 0; while (b >= 1024 && i < 4) { b /= 1024; i++; } return (i ? b.toFixed(b < 10 ? 2 : 1) : b) + ' ' + u[i]; };
+const fmtGB = b => (b / 1073741824).toFixed(2).replace('.', ',') + ' ГБ';
+const fmtUp = s => { const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600); return d ? `${d} д ${hh} ч` : `${hh} ч ${Math.floor(s % 3600 / 60)} мин`; };
+
+let S = null;                 // хранилище из main
+const tabs = new Map();       // id -> tab
+let activeId = 'home', splitMode = false, secondId = null, multi = false;
+let tabSeq = 0;
+
+const THEMES = {
+  moba: { background: '#2a2f3a', foreground: '#e6e6e6', cursor: '#ffffff', selectionBackground: '#5a6f95' },
+  black: { background: '#0c0c0c', foreground: '#cccccc', cursor: '#ffffff', selectionBackground: '#444' },
+  solar: { background: '#002b36', foreground: '#93a1a1', cursor: '#93a1a1', selectionBackground: '#073642' },
+  light: { background: '#fafafa', foreground: '#222', cursor: '#222', selectionBackground: '#c7dcff' }
+};
+const set = () => S.settings;
+async function saveSettings(patch) { const r = await api.saveSettings(patch); S = r; }
+
+// ================== ЗАПУСК / БЛОКИРОВКА ==================
+async function boot() {
+  const r = await api.getStore();
+  if (r.locked) return showLock();
+  S = r;
+  if (!S.settings.macros) await saveSettings({ macros: [
+    { name: 'Место на диске', cmd: 'df -h' }, { name: 'Память', cmd: 'free -h' },
+    { name: 'Процессы', cmd: 'htop || top' }, { name: 'Обновить пакеты', cmd: 'apt update && apt list --upgradable' },
+    { name: 'Открытые порты', cmd: 'ss -tulpn' }, { name: 'Docker контейнеры', cmd: 'docker ps' }] });
+  $('#monToggle').checked = !!set().monitoring;
+  renderTree(); renderRecent(); renderMacros(); applySidebarWidth();
+  armAutoLock();
+  if (!boot.done) {
+    boot.done = true;
+    if (set().restore) (set().lastOpen || []).map(id => S.sessions.find(s => s.id === id)).filter(Boolean).forEach(s => openSession(s));
+    APP = await api.appInfo();
+    if (set().lastSeenVersion !== APP.version) { const first = !set().lastSeenVersion; await saveSettings({ lastSeenVersion: APP.version }); if (!first) openSettings('news'); }
+    if (set().checkUpdates !== false) setTimeout(() => checkUpdates(true), 4000);
+  }
+}
+function showLock() {
+  $('#lock').classList.add('show');
+  $$('.modal.show').forEach(m => m.classList.remove('show'));
+  $('#lockErr').textContent = ''; $('#lockInput').value = '';
+  setTimeout(() => $('#lockInput').focus(), 50);
+}
+async function tryUnlock() {
+  const btn = $('#lockOk'); btn.disabled = true; $('#lockErr').textContent = 'Проверка…';
+  const r = await api.unlock($('#lockInput').value);
+  btn.disabled = false;
+  if (!r.ok) { $('#lockErr').textContent = r.error + (r.fails > 2 ? ' — подождите перед следующей попыткой' : ''); $('#lockInput').select(); return; }
+  $('#lock').classList.remove('show');
+  await boot();
+  focusActive();
+}
+$('#lockOk').onclick = tryUnlock;
+$('#lockInput').onkeydown = e => { if (e.key === 'Enter') tryUnlock(); };
+async function lockNow() {
+  const r = await api.lock();
+  if (!r.ok) return toast(r.error);
+  showLock();
+}
+$('#tbLock').onclick = lockNow;
+let idleTimer = null;
+function armAutoLock() {
+  clearTimeout(idleTimer);
+  const m = +(set().autoLock || 0);
+  if (!m || !S.hasMaster) return;
+  idleTimer = setTimeout(() => { if (!$('#lock').classList.contains('show')) lockNow(); }, m * 60000);
+}
+['mousemove', 'keydown', 'mousedown', 'wheel'].forEach(ev => window.addEventListener(ev, () => { if (S && !$('#lock').classList.contains('show')) armAutoLock(); }, { passive: true, capture: true }));
+
+// ================== ДЕРЕВО СЕССИЙ ==================
+let selNode = null;
+function folderChildren(parent) {
+  return S.folders.filter(f => { const i = f.lastIndexOf('/'); return (i < 0 ? '' : f.slice(0, i)) === parent; }).sort((a, b) => a.localeCompare(b));
+}
+const isCollapsed = f => (set().collapsed || []).includes(f);
+async function toggleFolder(f) {
+  const c = new Set(set().collapsed || []); c.has(f) ? c.delete(f) : c.add(f);
+  await saveSettings({ collapsed: [...c] }); renderTree();
+}
+const connectedIds = () => new Set([...tabs.values()].filter(t => t.status === 'on').map(t => t.session && t.session.id));
+const sessIcon = s => ({ browser: 'globe', sftp: 'sftp', telnet: 'telnet', rdp: 'rdp' }[s.type] || 'key');
+function folderIcon(f) { return (set().folderColors || {})[f] === 'red' ? 'folderred' : 'folder'; }
+
+function renderTree() {
+  const tree = $('#tree'); tree.innerHTML = '';
+  const on = connectedIds();
+  const root = h('div', { class: 'node', 'data-folder': '' }, h('span', { class: 'tw' }), ico('star'), h('span', { class: 'nm' }, 'Сессии пользователя'));
+  bindFolderNode(root, '');
+  tree.append(root);
+  const q = ($('#quick').value || '').trim().toLowerCase();
+  if (q) {
+    const found = S.sessions.filter(s => [s.name, s.host, s.url, s.folder, s.note].join(' ').toLowerCase().includes(q));
+    if (!found.length) tree.append(h('div', { class: 'hint small' }, 'Ничего не найдено. Enter — подключиться к этому адресу.'));
+    for (const s of found) tree.append(sessNode(s, 1, on));
+    return fillFolderList();
+  }
+  const walk = (parent, depth) => {
+    for (const f of folderChildren(parent)) {
+      const name = f.split('/').pop();
+      const col = isCollapsed(f);
+      const n = h('div', { class: 'node', 'data-folder': f, style: `padding-left:${6 + depth * 16}px` },
+        h('span', { class: 'tw' }, col ? '▶' : '▼'), ico(folderIcon(f)), h('span', { class: 'nm' }, name));
+      bindFolderNode(n, f);
+      tree.append(n);
+      if (!col) walk(f, depth + 1);
+    }
+    for (const s of S.sessions.filter(x => (x.folder || '') === parent).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }))) tree.append(sessNode(s, depth, on));
+  };
+  walk('', 1);
+  fillFolderList();
+}
+function sessNode(s, depth, on) {
+  const tip = (s.type === 'browser' ? s.url : `${s.user}@${s.host}:${s.port}`) + (s.note ? '\n' + s.note : '');
+  const n = h('div', { class: 'node', draggable: 'true', 'data-sid': s.id, style: `padding-left:${6 + depth * 16 + 12}px`, title: tip },
+    ico(sessIcon(s)), h('span', { class: 'nm', style: s.color && s.color !== '#4aa3ff' ? `color:${s.color}` : '' }, s.name || s.host),
+    h('span', { class: 'dot' + (on.has(s.id) ? ' on' : '') }));
+  n.onclick = () => selectNode(n);
+  n.ondblclick = () => openSession(s);
+  n.oncontextmenu = e => { selectNode(n); sessionMenu(e, s); };
+  n.ondragstart = e => { e.dataTransfer.setData('text/sid', s.id); };
+  return n;
+}
+function fillFolderList() {
+  const dl = $('#folderList'); dl.innerHTML = ''; S.folders.forEach(f => dl.append(h('option', { value: f })));
+}
+function selectNode(n) { $$('#tree .node.sel').forEach(x => x.classList.remove('sel')); n.classList.add('sel'); selNode = n; }
+function bindFolderNode(n, f) {
+  n.onclick = () => { selectNode(n); if (f) toggleFolder(f); };
+  n.oncontextmenu = e => { selectNode(n); folderMenu(e, f); };
+  n.ondragover = e => { if (e.dataTransfer.types.includes('text/sid')) { e.preventDefault(); n.classList.add('drop'); } };
+  n.ondragleave = () => n.classList.remove('drop');
+  n.ondrop = async e => { n.classList.remove('drop'); const id = e.dataTransfer.getData('text/sid'); if (id) { S = await api.moveSession(id, f); renderTree(); } };
+}
+
+// ================== КОНТЕКСТНЫЕ МЕНЮ ==================
+function menu(e, items) {
+  e.preventDefault(); e.stopPropagation();
+  const m = $('#ctx'); m.innerHTML = '';
+  for (const it of items) {
+    if (it === '-') { m.append(h('hr')); continue; }
+    m.append(h('div', { class: it.danger ? 'danger' : '', onclick: () => { hideMenu(); it.fn(); } }, it.label));
+  }
+  m.style.display = 'block';
+  const x = Math.min(e.clientX, innerWidth - m.offsetWidth - 4), y = Math.min(e.clientY, innerHeight - m.offsetHeight - 4);
+  m.style.left = x + 'px'; m.style.top = y + 'px';
+}
+function hideMenu() { $('#ctx').style.display = 'none'; $$('.menu.open').forEach(x => x.classList.remove('open')); }
+window.addEventListener('mousedown', e => { if (!$('#ctx').contains(e.target)) hideMenu(); });
+window.addEventListener('blur', hideMenu);
+
+function sessionMenu(e, s) {
+  menu(e, [
+    { label: '▶ Подключиться', fn: () => openSession(s) },
+    { label: '✎ Изменить сессию', fn: () => openSessionDialog(s) },
+    { label: '⧉ Дублировать', fn: async () => { const { id, hasPassword, ...c } = s; S = await api.saveSession({ ...c, name: c.name + ' (копия)' }); renderTree(); } },
+    { label: '⎘ Копировать адрес', fn: () => { api.clipWrite(s.type === 'browser' ? s.url : s.host); toast('Скопировано'); } },
+    '-',
+    { label: '✕ Удалить', danger: true, fn: async () => { if (confirm(`Удалить сессию «${s.name}»?`)) { S = await api.deleteSession(s.id); renderTree(); renderRecent(); } } }
+  ]);
+}
+function folderMenu(e, f) {
+  const items = [
+    { label: '＋ Новая сессия здесь', fn: () => openSessionDialog(null, f) },
+    { label: '📁 Новая подпапка', fn: async () => { const n = await prompt2('Новая папка', 'Название папки:'); if (n) { S = await api.addFolder((f ? f + '/' : '') + n.replace(/\//g, '-')); renderTree(); } } }
+  ];
+  if (f) {
+    items.push(
+      { label: '✎ Переименовать', fn: async () => { const old = f.split('/').pop(); const n = await prompt2('Переименовать папку', 'Новое название:', old); if (n && n !== old) { const base = f.includes('/') ? f.slice(0, f.lastIndexOf('/') + 1) : ''; S = await api.renameFolder(f, base + n.replace(/\//g, '-')); renderTree(); } } },
+      { label: (folderIcon(f) === 'folderred' ? '🟨 Обычный цвет' : '🟥 Красная папка'), fn: async () => { const fc = { ...(set().folderColors || {}) }; fc[f] = fc[f] === 'red' ? '' : 'red'; await saveSettings({ folderColors: fc }); renderTree(); } },
+      { label: '▶ Подключить все сессии папки', fn: () => S.sessions.filter(s => s.folder === f && s.type !== 'browser').forEach(openSession) },
+      '-',
+      { label: '✕ Удалить папку', danger: true, fn: async () => { if (confirm(`Удалить папку «${f}»? Сессии из неё переедут на уровень выше.`)) { S = await api.deleteFolder(f); renderTree(); } } });
+  }
+  menu(e, items);
+}
+
+// ================== ОКНО СЕССИИ ==================
+let editing = null, editType = null;
+const DEF_PORT = { ssh: 22, sftp: 22, telnet: 23, rdp: 3389 };
+function openSessionDialog(s = null, folder = '') {
+  editing = s; editType = s ? (s.type || 'ssh') : null;
+  $('#fHost').value = s ? s.host || '' : ''; $('#fUser').value = s ? s.user || 'root' : 'root';
+  $('#fPort').value = s ? s.port || 22 : 22; $('#fUrl').value = s ? s.url || '' : '';
+  $('#fAuth').value = s ? s.auth || 'password' : 'password'; $('#fPass').value = ''; $('#fPhrase').value = '';
+  $('#fKey').value = s ? s.keyPath || '' : ''; $('#fName').value = s ? s.name || '' : '';
+  $('#fFolder').value = s ? s.folder || '' : folder; $('#fColor').value = s && s.color ? s.color : '#4aa3ff';
+  $('#fNote').value = s ? s.note || '' : ''; $('#fStart').value = s ? s.startCmd || '' : '';
+  $('#fKeep').checked = s ? s.keepalive !== false : true; $('#fCompress').checked = s ? !!s.compress : false;
+  $('#fFont').value = s && s.fontSize ? String(s.fontSize) : '0'; $('#fTheme').value = s ? s.theme || '' : '';
+  const j = $('#fJump'); j.innerHTML = ''; j.append(h('option', { value: '' }, '— напрямую —'));
+  S.sessions.filter(x => (x.type === 'ssh' || !x.type) && (!s || x.id !== s.id)).forEach(x => j.append(h('option', { value: x.id }, `${x.name} (${x.host})`)));
+  j.value = s ? s.jumpId || '' : '';
+  $('#rowSaved').hidden = !(s && s.hasPassword);
+  pickType(editType, true);
+  subTab('adv');
+  showModal('#dlgSession');
+}
+function pickType(t, keepPort) {
+  const prev = editType; editType = t;
+  $$('.type').forEach(b => b.classList.toggle('sel', b.dataset.type === t));
+  $('#chooseType').hidden = !!t; $('#sessForm').hidden = !t;
+  if (!t) return;
+  if (!keepPort && String($('#fPort').value) === String(DEF_PORT[prev] || 22)) $('#fPort').value = DEF_PORT[t] || 22;
+  const br = t === 'browser', tel = t === 'telnet', rdp = t === 'rdp';
+  $('#fsBasic').hidden = br; $('#fsAuth').hidden = br || tel || rdp; $('#fsUrl').hidden = !br;
+  $('#fUser').closest('label').hidden = tel;
+  $('#basicLegend').textContent = { ssh: 'Основные настройки SSH', sftp: 'Основные настройки SFTP', telnet: 'Основные настройки Telnet', rdp: 'Основные настройки RDP' }[t] || '';
+  $$('.subtab').forEach(b => { const k = b.dataset.sub; b.hidden = (k === 'adv' && (br || tel || rdp)) || (k === 'term' && (br || rdp || t === 'sftp')) || (k === 'net' && !(t === 'ssh' || t === 'sftp')); });
+  const vis = $$('.subtab').filter(b => !b.hidden);
+  if (!vis.some(b => b.classList.contains('sel'))) subTab(vis[0].dataset.sub);
+  authFields();
+  setTimeout(() => (br ? $('#fUrl') : $('#fHost')).focus(), 30);
+}
+function subTab(k) { $$('.subtab').forEach(b => b.classList.toggle('sel', b.dataset.sub === k)); $$('.subpane').forEach(p => p.hidden = p.id !== 'sub-' + k); }
+$$('.subtab').forEach(b => b.onclick = () => subTab(b.dataset.sub));
+function authFields() { const k = $('#fAuth').value === 'key'; $('#lbKey').hidden = !k; $('#lbPhrase').hidden = !k; $('#lbPass').querySelector('input').placeholder = k ? 'не нужен' : 'не сохранять — спросить при входе'; }
+$$('.type').forEach(b => b.onclick = () => pickType(b.dataset.type));
+$('#fAuth').onchange = authFields;
+$('#fKeyPick').onclick = async () => { const p = await api.pickKey(); if (p) $('#fKey').value = p; };
+$('#fClearPass').onclick = async () => { if (!editing) return; S = await api.saveSession({ ...editing, clearPassword: true }); editing = S.sessions.find(x => x.id === editing.id); $('#rowSaved').hidden = true; toast('Сохранённый пароль удалён'); };
+$('#fForgetHost').onclick = async () => { if (!editing) return; await api.forgetHost(editing.host, editing.port); toast('Ключ сервера сброшен — при входе сохранится новый'); };
+$('#sessOk').onclick = async () => {
+  if (!editType) return toast('Выберите тип сессии');
+  const br = editType === 'browser';
+  if (br && !/^https?:\/\//i.test($('#fUrl').value.trim())) { if ($('#fUrl').value.trim()) $('#fUrl').value = 'https://' + $('#fUrl').value.trim(); else return toast('Укажите адрес панели'); }
+  if (!br && !$('#fHost').value.trim()) return toast('Укажите хост');
+  const data = {
+    id: editing ? editing.id : undefined, type: editType,
+    host: $('#fHost').value, user: $('#fUser').value || 'root', port: $('#fPort').value, url: $('#fUrl').value,
+    auth: $('#fAuth').value, keyPath: $('#fKey').value, name: $('#fName').value.trim(), folder: $('#fFolder').value.trim().replace(/^\/+|\/+$/g, ''),
+    color: $('#fColor').value, note: $('#fNote').value.trim(), startCmd: $('#fStart').value, keepalive: $('#fKeep').checked,
+    compress: $('#fCompress').checked, jumpId: $('#fJump').value, fontSize: +$('#fFont').value || 0, theme: $('#fTheme').value
+  };
+  data.password = $('#fPass').value ? $('#fPass').value : null;
+  if ($('#fPhrase').value) data.passphrase = $('#fPhrase').value;
+  try { S = await api.saveSession(data); } catch (e) { return toast(e.message.replace(/^.*Error: /, '')); }
+  hideModal('#dlgSession'); renderTree();
+  if (!editing) openSession(S.sessions[S.sessions.length - 1]);
+};
+
+// ================== МОДАЛКИ ==================
+function showModal(sel) { $(sel).classList.add('show'); }
+function hideModal(sel) { $(sel).classList.remove('show'); focusActive(); }
+$$('.modal').forEach(m => {
+  m.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { m.classList.remove('show'); m.dispatchEvent(new Event('closed')); focusActive(); });
+  m.addEventListener('keydown', e => { if (e.key === 'Escape') { m.classList.remove('show'); m.dispatchEvent(new Event('closed')); focusActive(); } });
+});
+function prompt2(title, text, val = '', area = false) {
+  return new Promise(res => {
+    $('#promptTitle').textContent = title; $('#promptText').textContent = text;
+    const inp = area ? $('#promptArea') : $('#promptInput');
+    $('#promptArea').hidden = !area; $('#promptInput').hidden = area;
+    inp.value = val; showModal('#dlgPrompt'); setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    const done = v => { $('#promptOk').onclick = null; inp.onkeydown = null; $('#dlgPrompt').onclosed = null; $('#dlgPrompt').classList.remove('show'); res(v); };
+    $('#promptOk').onclick = () => done(inp.value.trim());
+    inp.onkeydown = e => { if (e.key === 'Enter' && !area) done(inp.value.trim()); };
+    $('#dlgPrompt').addEventListener('closed', () => res(null), { once: true });
+  });
+}
+function askPassword(label, canSave, err = '') {
+  return new Promise(res => {
+    $('#passFor').textContent = label; $('#passErr').textContent = err; $('#passInput').value = '';
+    $('#passSave').parentElement.hidden = !canSave;
+    showModal('#dlgPass'); setTimeout(() => $('#passInput').focus(), 30);
+    let fin = false;
+    const done = v => { if (fin) return; fin = true; $('#dlgPass').classList.remove('show'); res(v); };
+    $('#passOk').onclick = () => done({ password: $('#passInput').value, save: canSave && $('#passSave').checked });
+    $('#passInput').onkeydown = e => { if (e.key === 'Enter') $('#passOk').click(); };
+    $('#dlgPass').addEventListener('closed', () => done(null), { once: true });
+  });
+}
+
+// ================== ВКЛАДКИ ==================
+async function rememberRecent(s) {
+  const r = (set().recent || []).filter(id => id !== s.id); r.unshift(s.id);
+  await saveSettings({ recent: r.slice(0, 12) }); renderRecent();
+}
+function renderRecent() {
+  const box = $('#recent'); box.innerHTML = '';
+  const list = (set().recent || []).map(id => S.sessions.find(s => s.id === id)).filter(Boolean);
+  if (!list.length) box.append(h('div', { class: 'hint' }, 'Пока пусто. Создайте сессию или импортируйте из MobaXterm.'));
+  for (const s of list) box.append(h('div', { class: 'rc', onclick: () => openSession(s) }, ico(sessIcon(s)), h('div', {}, h('b', {}, s.name), h('small', {}, s.type === 'browser' ? s.url : `${s.user}@${s.host}`))));
+}
+
+function openSession(s) {
+  rememberRecent(s);
+  if (s.type === 'browser') return openBrowserTab(s);
+  if (s.type === 'rdp') { api.rdp(s.id).then(r => r.ok ? toast('Открываю удалённый рабочий стол…') : toast(r.error)); return; }
+  return openSshTab({ session: s, title: s.name || s.host, noShell: s.type === 'sftp', telnet: s.type === 'telnet' });
+}
+
+function makeTabEl(t, iconName) {
+  const el = h('div', { class: 'tab', 'data-id': t.id }, h('span', { class: 'sd wait' }), ico(iconName), h('span', { class: 'tn' }, t.title), h('span', { class: 'tc', title: 'Закрыть' }, '✕'));
+  el.onclick = e => { if (e.target.classList.contains('tc')) closeTab(t.id); else activate(t.id); };
+  el.onauxclick = e => { if (e.button === 1) closeTab(t.id); };
+  el.oncontextmenu = e => menu(e, [
+    { label: '⟳ Переподключить', fn: () => reconnect(t.id) },
+    { label: '✎ Переименовать вкладку', fn: async () => { const n = await prompt2('Вкладка', 'Название:', t.title); if (n) { t.title = n; el.querySelector('.tn').textContent = n; } } },
+    { label: '⧉ Дублировать', fn: () => t.session ? openSession(t.session) : openSshTab({ quick: t.quick, title: t.title }) },
+    '-',
+    { label: '✕ Закрыть', fn: () => closeTab(t.id) },
+    { label: '✕ Закрыть остальные', fn: () => [...tabs.keys()].filter(i => i !== t.id).forEach(i => closeTab(i, true)) }
+  ]);
+  $('#tabList').append(el);
+  t.tabEl = el;
+}
+function setStatus(t, st) { t.status = st; const d = t.tabEl && t.tabEl.querySelector('.sd'); if (d) d.className = 'sd ' + st; renderTree(); }
+
+function openSshTab({ session = null, quick = null, title, noShell = false, telnet = false }) {
+  const id = 't' + (++tabSeq);
+  const t = { id, session, quick, title, kind: noShell ? 'sftp' : telnet ? 'telnet' : 'ssh', status: 'wait', mon: null, cpuHist: [], sftpPath: null };
+  const view = h('div', { class: 'view', id: 'view-' + id });
+  $('#views').append(view);
+  t.view = view;
+  if (!noShell) {
+    const wrap = h('div', { class: 'termwrap' });
+    view.append(wrap);
+    const term = new Terminal({
+      fontFamily: 'Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace', fontSize: (session && session.fontSize) || set().fontSize || 14,
+      theme: THEMES[(session && session.theme) || set().theme || 'moba'], cursorBlink: true, cursorStyle: set().cursor || 'block', scrollback: 10000, allowProposedApi: true,
+      rightClickSelectsWord: false
+    });
+    const fit = new FitAddon.FitAddon();
+    term.loadAddon(fit);
+    term.open(wrap);
+    t.term = term; t.fit = fit; t.wrap = wrap;
+    term.onData(d => {
+      if (t.status === 'off') { if (d.toLowerCase() === 'r' || d.toLowerCase() === 'к') reconnect(id); return; }
+      if (multi) { for (const x of tabs.values()) if (x.term && x.status === 'on') api.write(x.id, d); }
+      else api.write(id, d);
+    });
+    term.onResize(({ cols, rows }) => api.resize(id, cols, rows));
+    term.onBell(() => { if (set().bell) beep(); });
+    term.onSelectionChange(() => { if (set().copyOnSelect !== false && term.hasSelection()) api.clipWrite(term.getSelection()); });
+    term.attachCustomKeyEventHandler(e => {
+      if (e.type !== 'keydown') return true;
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyC') { if (term.hasSelection()) api.clipWrite(term.getSelection()); return false; }
+      if (e.ctrlKey && e.shiftKey && e.code === 'KeyV') { pasteTo(t); return false; }
+      if (e.ctrlKey && e.code === 'KeyV' && !e.shiftKey) { pasteTo(t); return false; }
+      return true;
+    });
+    wrap.addEventListener('contextmenu', e => {
+      e.preventDefault();
+      if (set().rightClickPaste !== false && !e.shiftKey) pasteTo(t);
+      else menu(e, [{ label: 'Копировать', fn: () => term.hasSelection() && api.clipWrite(term.getSelection()) }, { label: 'Вставить', fn: () => pasteTo(t) }, { label: 'Очистить экран', fn: () => term.clear() }]);
+    });
+    wrap.addEventListener('mousedown', () => { if (splitMode && activeId !== id) activate(id); });
+    term.writeln(`\x1b[36mПодключение к ${session ? (telnet ? `${session.host}:${session.port} (Telnet)` : `${session.user}@${session.host}:${session.port}`) : `${quick.user}@${quick.host}:${quick.port}`}…\x1b[0m`);
+  } else {
+    view.append(h('div', { class: 'sftpview' }, h('div', { class: 'homebox' }, h('div', { class: 'brand' }, ico('sftp', 'big'), h('div', {}, h('h1', {}, title), h('p', {}, 'SFTP-сессия: файлы сервера открыты в панели слева. Перетаскивайте файлы мышкой.'))))));
+  }
+  tabs.set(id, t);
+  makeTabEl(t, noShell ? 'sftp' : telnet ? 'telnet' : 'key');
+  activate(id);
+  doConnect(t);
+  return t;
+}
+
+async function doConnect(t, password = null, save = false) {
+  setStatus(t, 'wait');
+  let cols = 120, rows = 32;
+  if (t.fit) { try { t.fit.fit(); cols = t.term.cols; rows = t.term.rows; } catch { } }
+  const opts = t.session ? { sessionId: t.session.id } : { ...t.quick };
+  Object.assign(opts, { cols, rows, noShell: t.kind === 'sftp' });
+  if (password != null) { opts.password = password; opts.savePassword = save; }
+  let r;
+  try { r = t.kind === 'telnet' ? await api.telnet(t.id, opts) : await api.connect(t.id, opts); } catch (e) { r = { ok: false, error: e.message }; }
+  if (!tabs.has(t.id)) { api.close(t.id); return; }
+  if (r.ok) {
+    setStatus(t, 'on');
+    if (save) { S = await api.getStore(); }
+    if (t.kind === 'sftp') { showPane('sftp'); }
+    saveOpenSessions();
+    if (activeId === t.id) { updateStatusBar(); if ($('#pane-sftp').classList.contains('active')) sftpLoad(t, t.sftpPath); }
+    return;
+  }
+  if (r.needPassword || r.authFailed) {
+    const who = t.session ? `${t.session.user}@${t.session.host}` : `${t.quick.user}@${t.quick.host}`;
+    const ans = await askPassword(`Пароль для ${who}`, !!t.session, r.authFailed ? 'Неверный пароль, попробуйте ещё раз' : '');
+    if (ans) return doConnect(t, ans.password, ans.save);
+    r.error = r.error || 'Отменено';
+  }
+  setStatus(t, 'off');
+  if (t.term) t.term.writeln(`\r\n\x1b[31m✖ ${r.error || 'Ошибка подключения'}\x1b[0m\r\n\x1b[33mНажмите R, чтобы переподключиться.\x1b[0m`);
+  else toast(r.error || 'Ошибка подключения');
+}
+function reconnect(id) {
+  const t = tabs.get(id); if (!t || t.kind === 'browser') return;
+  api.close(id);
+  if (t.term) t.term.writeln('\r\n\x1b[36mПереподключение…\x1b[0m');
+  doConnect(t);
+}
+async function pasteTo(t) {
+  const txt = api.clipRead(); if (!txt) return;
+  if (txt.includes('\n') && txt.trim().split('\n').length > 1 && !confirm(`Вставить ${txt.trim().split('\n').length} строк в терминал? Команды выполнятся сразу.`)) return;
+  t.term.paste(txt);
+}
+
+function openBrowserTab(s) {
+  const id = 't' + (++tabSeq);
+  const t = { id, session: s, title: s.name || s.url, kind: 'browser', status: 'on' };
+  const wv = h('webview', { src: s.url, partition: 'persist:panels', allowpopups: false });
+  const urlIn = h('input', { value: s.url, spellcheck: 'false', style: 'flex:1;padding:3px 8px;background:#20252e;border:1px solid var(--line);border-radius:3px;outline:none' });
+  const bar = h('div', { style: 'display:flex;gap:4px;padding:4px;background:var(--bg2)' },
+    h('button', { class: 'btn', style: 'padding:2px 10px', onclick: () => wv.canGoBack() && wv.goBack() }, '←'),
+    h('button', { class: 'btn', style: 'padding:2px 10px', onclick: () => wv.reload() }, '⟳'),
+    h('button', { class: 'btn', style: 'padding:2px 10px', onclick: () => wv.loadURL(s.url) }, '⌂'),
+    urlIn);
+  urlIn.onkeydown = e => { if (e.key === 'Enter') { let u = urlIn.value.trim(); if (!/^https?:/i.test(u)) u = 'https://' + u; wv.loadURL(u); } };
+  wv.addEventListener('did-navigate', e => urlIn.value = e.url);
+  wv.addEventListener('did-navigate-in-page', e => urlIn.value = e.url);
+  wv.addEventListener('did-fail-load', e => { if (e.errorCode !== -3) toast('Не удалось открыть: ' + e.errorDescription); });
+  const view = h('div', { class: 'view', id: 'view-' + id, style: 'flex-direction:column' }, bar, wv);
+  $('#views').append(view);
+  t.view = view;
+  tabs.set(id, t);
+  makeTabEl(t, 'globe');
+  setStatus(t, 'on');
+  activate(id);
+}
+
+function activate(id) {
+  if (splitMode && id !== activeId && activeId !== 'home') secondId = activeId;
+  activeId = id;
+  $$('.tab').forEach(x => x.classList.toggle('active', x.dataset.id === id));
+  layoutViews();
+  const t = tabs.get(id);
+  updateStatusBar();
+  if ($('#pane-sftp').classList.contains('active')) { if (hasFiles(t)) sftpLoad(t, t.sftpPath); else sftpEmpty(t && t.kind === 'telnet' ? 'В Telnet файлы недоступны.' : undefined); }
+  if (t && t.kind === 'sftp') sftpLoad(t, t.sftpPath);
+  focusActive();
+}
+function layoutViews() {
+  $$('.view').forEach(v => { v.classList.remove('active'); v.style.left = v.style.right = ''; });
+  const a = $('#view-' + activeId); if (!a) return;
+  a.classList.add('active');
+  const t2 = secondId && tabs.get(secondId);
+  if (splitMode && activeId !== 'home' && t2 && secondId !== activeId) {
+    const b = $('#view-' + secondId);
+    a.style.right = '50.2%'; b.style.left = '50.2%'; b.classList.add('active');
+  }
+  requestAnimationFrame(fitAll);
+}
+function fitAll() { for (const t of tabs.values()) if (t.fit && t.view.classList.contains('active')) try { t.fit.fit(); } catch { } }
+function focusActive() { const t = tabs.get(activeId); if (t && t.term && !$('.modal.show') && !$('#lock.show')) t.term.focus(); }
+window.addEventListener('resize', fitAll);
+
+function closeTab(id, silent = false) {
+  const t = tabs.get(id); if (!t) return;
+  if (!silent && set().confirmClose && t.status === 'on' && t.kind !== 'browser' && !confirm(`Закрыть «${t.title}»?`)) return;
+  api.close(id);
+  if (t.term) t.term.dispose();
+  t.view.remove(); t.tabEl.remove(); tabs.delete(id);
+  saveOpenSessions();
+  if (secondId === id) secondId = null;
+  if (activeId === id) { const rest = [...tabs.keys()]; activate(rest.length ? rest[rest.length - 1] : 'home'); }
+  renderTree();
+}
+$('.tab.home').onclick = () => activate('home');
+$('#tabAdd').onclick = () => openSessionDialog();
+
+// ================== СОБЫТИЯ SSH ==================
+api.onData((id, d) => { const t = tabs.get(id); if (t && t.term) t.term.write(d); });
+api.onNotice((id, msg) => { const t = tabs.get(id); if (t && t.term) t.term.writeln(`\r\n\x1b[33m${msg}\x1b[0m`); else toast(msg, 6000); });
+api.onClosed(id => {
+  const t = tabs.get(id); if (!t) return;
+  setStatus(t, 'off');
+  if (t.term) t.term.writeln('\r\n\x1b[33m── Сессия завершена. Нажмите R, чтобы переподключиться ──\x1b[0m');
+  if (activeId === id) updateStatusBar();
+});
+
+// ================== СТАТУС-БАР / МОНИТОРИНГ ==================
+api.onMon((id, m) => {
+  const t = tabs.get(id); if (!t) return;
+  t.mon = m;
+  if (m.cpu != null) { t.cpuHist.push(m.cpu); if (t.cpuHist.length > 45) t.cpuHist.shift(); }
+  if (id === activeId) updateStatusBar();
+});
+function setSt(sel, v) { $(sel + ' b').textContent = v; }
+function updateStatusBar() {
+  const t = tabs.get(activeId);
+  const host = t && t.kind !== 'browser' ? (t.session ? t.session.host : t.quick && t.quick.host) : null;
+  const m = t && t.status === 'on' ? t.mon : null;
+  setSt('#stHost', m && m.hostname ? m.hostname : (host || '—'));
+  setSt('#stCpu', m && m.cpu != null ? m.cpu + '%' : '—');
+  setSt('#stMem', m ? `${fmtGB(m.memU)} / ${fmtGB(m.memT)}` : '—');
+  setSt('#stUp', m && m.upl != null ? m.upl.toFixed(2).replace('.', ',') + ' Мб/с' : '—');
+  setSt('#stDown', m && m.down != null ? m.down.toFixed(2).replace('.', ',') + ' Мб/с' : '—');
+  setSt('#stUptime', m ? fmtUp(m.up) : '—');
+  setSt('#stUser', t && t.status === 'on' && t.kind !== 'browser' ? (t.session ? t.session.user : t.quick.user) : '—');
+  setSt('#stDisk', m ? '/: ' + Math.round(100 * m.diskU / m.diskT) + '%' : '—');
+  const c = $('#cpuGraph'), g = c.getContext('2d');
+  g.fillStyle = '#111'; g.fillRect(0, 0, c.width, c.height);
+  const hist = t && t.cpuHist && m ? t.cpuHist : [];
+  g.strokeStyle = '#3ddc84'; g.fillStyle = 'rgba(61,220,132,.25)'; g.beginPath();
+  hist.forEach((v, i) => { const x = c.width - (hist.length - 1 - i) * 2 - 1, y = c.height - 1 - v / 100 * (c.height - 2); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+}
+$('#monToggle').onchange = e => { api.monToggle(e.target.checked); S.settings.monitoring = e.target.checked; if (!e.target.checked) { for (const t of tabs.values()) { t.mon = null; t.cpuHist = []; } updateStatusBar(); } };
+
+// ================== SFTP ==================
+let sftpSel = null;
+function sftpTab() { const t = tabs.get(activeId); return t && (t.kind === 'ssh' || t.kind === 'sftp') && t.status === 'on' ? t : null; }
+const hasFiles = t => t && (t.kind === 'ssh' || t.kind === 'sftp');
+function sftpEmpty(msg = 'Откройте SSH-вкладку — здесь появятся файлы сервера.') { $('#sftpList').innerHTML = ''; $('#sftpList').append(h('div', { class: 'hint' }, msg)); $('#sftpPath').value = ''; }
+async function sftpLoad(t, dir) {
+  if (!t || t.status !== 'on' || !hasFiles(t)) return sftpEmpty();
+  const r = await api.sftpList(t.id, dir || '.');
+  if (activeId !== t.id) return;
+  if (!r.ok) { toast('SFTP: ' + r.error); if (!t.sftpPath) sftpEmpty('SFTP недоступен: ' + r.error); return; }
+  t.sftpPath = r.path; $('#sftpPath').value = r.path; sftpSel = null;
+  const list = $('#sftpList'); list.innerHTML = '';
+  list.append(sftpRow(t, { name: '..', dir: true }));
+  for (const f of r.items) list.append(sftpRow(t, f));
+}
+const pjoin = (a, b) => (a === '/' ? '' : a) + '/' + b;
+function sftpRow(t, f) {
+  const row = h('div', { class: 'frow', title: f.name === '..' ? '' : `${f.perm || ''}  ${f.mtime ? new Date(f.mtime * 1000).toLocaleString('ru') : ''}` },
+    f.dir ? ico('folder', 'xs') : h('span', { class: 'ffile' }), h('span', { class: 'fn' }, f.name), h('span', { class: 'fs' }, f.dir ? '' : fmtBytes(f.size)));
+  const full = f.name === '..' ? t.sftpPath.replace(/\/[^/]+\/?$/, '') || '/' : pjoin(t.sftpPath, f.name);
+  row.onclick = () => { $$('.frow.sel').forEach(x => x.classList.remove('sel')); row.classList.add('sel'); sftpSel = f.name === '..' ? null : { ...f, full }; };
+  row.ondblclick = () => { if (f.dir) sftpLoad(t, full); else openEditor(t, full, f.size); };
+  if (f.name !== '..') row.oncontextmenu = e => {
+    row.onclick();
+    menu(e, [
+      ...(f.dir ? [{ label: '📂 Открыть', fn: () => sftpLoad(t, full) }, { label: '↳ Перейти сюда в терминале', fn: () => t.term && api.write(t.id, `cd '${full.replace(/'/g, `'\\''`)}'\r`) }] :
+        [{ label: '✎ Открыть в редакторе', fn: () => openEditor(t, full, f.size) }, { label: '⤓ Скачать', fn: () => sftpDownload(t, full) }]),
+      { label: '✎ Переименовать', fn: async () => { const n = await prompt2('Переименовать', 'Новое имя:', f.name); if (n && n !== f.name) { const r = await api.sftpRename(t.id, full, pjoin(t.sftpPath, n)); r.ok ? sftpLoad(t, t.sftpPath) : toast(r.error); } } },
+      { label: '⎘ Копировать путь', fn: () => { api.clipWrite(full); toast('Путь скопирован'); } },
+      '-',
+      { label: '✕ Удалить', danger: true, fn: () => sftpDelete(t, { ...f, full }) }
+    ]);
+  };
+  return row;
+}
+async function sftpDownload(t, full) { const r = await api.sftpDownload(t.id, full); if (r.ok) toast('Скачано: ' + r.local); else if (!r.canceled) toast(r.error); }
+async function sftpDelete(t, f) {
+  if (!confirm(`Удалить ${f.dir ? 'папку со всем содержимым' : 'файл'} «${f.name}» на сервере?`)) return;
+  const r = await api.sftpDelete(t.id, f.full, f.dir); r.ok ? sftpLoad(t, t.sftpPath) : toast(r.error);
+}
+async function openEditor(t, full, size) {
+  if (size > 2 * 1024 * 1024) return sftpDownload(t, full);
+  const r = await api.sftpRead(t.id, full);
+  if (!r.ok) return toast(r.error);
+  if (r.text.includes('\u0000')) { if (confirm('Это не текстовый файл. Скачать?')) sftpDownload(t, full); return; }
+  $('#edTitle').textContent = `${t.title}: ${full}`; $('#edText').value = r.text;
+  showModal('#dlgEditor'); $('#edText').focus();
+  $('#edSave').onclick = async () => { const w = await api.sftpWrite(t.id, full, $('#edText').value); w.ok ? (toast('Сохранено на сервер'), hideModal('#dlgEditor'), sftpLoad(t, t.sftpPath)) : toast(w.error); };
+}
+$('#edText').addEventListener('keydown', e => {
+  if (e.key === 'Tab') { e.preventDefault(); const ta = e.target, s = ta.selectionStart; ta.setRangeText('  ', s, ta.selectionEnd, 'end'); }
+  if (e.ctrlKey && e.code === 'KeyS') { e.preventDefault(); $('#edSave').click(); }
+});
+$$('.sftpbar button').forEach(b => b.onclick = async () => {
+  const t = sftpTab(); if (!t) return toast('Нет активного подключения');
+  const a = b.dataset.act;
+  if (a === 'up') sftpLoad(t, t.sftpPath.replace(/\/[^/]+\/?$/, '') || '/');
+  if (a === 'home') sftpLoad(t, '.');
+  if (a === 'refresh') sftpLoad(t, t.sftpPath);
+  if (a === 'upload') { const r = await api.sftpUpload(t.id, t.sftpPath, []); if (r.ok) { toast('Загружено'); sftpLoad(t, t.sftpPath); } else if (!r.canceled) toast(r.error); }
+  if (a === 'download') { if (!sftpSel || sftpSel.dir) return toast('Выберите файл'); sftpDownload(t, sftpSel.full); }
+  if (a === 'mkdir') { const n = await prompt2('Новая папка', 'Название:'); if (n) { const r = await api.sftpMkdir(t.id, pjoin(t.sftpPath, n)); r.ok ? sftpLoad(t, t.sftpPath) : toast(r.error); } }
+  if (a === 'delete') { if (!sftpSel) return toast('Выберите файл или папку'); sftpDelete(t, sftpSel); }
+});
+$('#sftpPath').onkeydown = e => { if (e.key === 'Enter') { const t = sftpTab(); if (t) sftpLoad(t, e.target.value.trim() || '/'); } };
+const sl = $('#sftpList');
+sl.ondragover = e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); sl.classList.add('dragover'); } };
+sl.ondragleave = () => sl.classList.remove('dragover');
+sl.ondrop = async e => {
+  e.preventDefault(); sl.classList.remove('dragover');
+  const t = sftpTab(); if (!t) return toast('Нет активного подключения');
+  const paths = [...e.dataTransfer.files].map(f => api.pathForFile(f)).filter(Boolean);
+  if (!paths.length) return;
+  const r = await api.sftpUpload(t.id, t.sftpPath, paths);
+  r.ok ? (toast(`Загружено файлов: ${paths.length}`), sftpLoad(t, t.sftpPath)) : toast(r.error);
+};
+api.onProgress(p => toast(`${p.name}: ${Math.round(100 * p.done / (p.total || 1))}%`, 1200));
+
+// ================== ЛЕВАЯ ПАНЕЛЬ ==================
+function showPane(name) {
+  $$('.rail').forEach(r => r.classList.toggle('active', r.dataset.pane === name));
+  $$('.pane').forEach(p => p.classList.toggle('active', p.id === 'pane-' + name));
+  if ($('#side').style.display === 'none') toggleSide(true);
+  if (name === 'sftp') { const t = sftpTab(); t ? sftpLoad(t, t.sftpPath) : sftpEmpty(); }
+}
+$$('.rail').forEach(r => r.onclick = () => showPane(r.dataset.pane));
+function toggleSide(force) {
+  const show = force != null ? force : $('#side').style.display === 'none';
+  $('#side').style.display = show ? '' : 'none'; $('#splitter').style.display = show ? '' : 'none';
+  requestAnimationFrame(fitAll);
+}
+function applySidebarWidth() { if (set().sideWidth) $('#side').style.width = set().sideWidth + 'px'; }
+(() => {
+  let drag = false;
+  $('#splitter').onmousedown = () => { drag = true; document.body.style.cursor = 'col-resize'; };
+  window.addEventListener('mousemove', e => { if (drag) { $('#side').style.width = Math.max(200, Math.min(600, e.clientX)) + 'px'; fitAll(); } });
+  window.addEventListener('mouseup', () => { if (drag) { drag = false; document.body.style.cursor = ''; saveSettings({ sideWidth: parseInt($('#side').style.width, 10) }); } });
+})();
+
+// Быстрое подключение
+$('#quick').oninput = () => renderTree();
+$('#quick').onkeydown = e => {
+  if (e.key === 'Escape') { e.target.value = ''; renderTree(); return; }
+  if (e.key !== 'Enter') return;
+  const v = e.target.value.trim(); if (!v) return;
+  const m = v.match(/^(?:ssh\s+)?(?:([^@\s]+)@)?([^:\s]+)(?::(\d+))?(?:\s+-p\s*(\d+))?$/);
+  const found = S.sessions.filter(s => [s.name, s.host, s.url].join(' ').toLowerCase().includes(v.toLowerCase()));
+  if (found.length === 1) { openSession(found[0]); e.target.value = ''; renderTree(); return; }
+  if (!m || !/[.:]|^localhost$/.test(m[2])) return toast('Формат: root@1.2.3.4:22');
+  const q = { user: m[1] || 'root', host: m[2], port: parseInt(m[3] || m[4] || '22', 10) };
+  openSshTab({ quick: q, title: q.host });
+  e.target.value = ''; renderTree();
+};
+
+// ================== КОМАНДЫ (макросы) ==================
+function renderMacros() {
+  const box = $('#macroList'); box.innerHTML = '';
+  (set().macros || []).forEach((m, i) => box.append(h('div', { class: 'macro', title: m.cmd, onclick: e => { if (!e.target.classList.contains('del')) runMacro(m); } },
+    h('span', { class: 'mn' }, m.name), h('code', {}, m.cmd),
+    h('button', { class: 'del', title: 'Удалить', onclick: async () => { const a = [...set().macros]; a.splice(i, 1); await saveSettings({ macros: a }); renderMacros(); } }, '✕'))));
+}
+function runMacro(m) {
+  const targets = multi ? [...tabs.values()].filter(t => t.term && t.status === 'on') : [tabs.get(activeId)].filter(t => t && t.term && t.status === 'on');
+  if (!targets.length) return toast('Нет активного терминала');
+  targets.forEach(t => api.write(t.id, m.cmd + '\r'));
+  if (multi) toast(`Отправлено во вкладок: ${targets.length}`);
+  focusActive();
+}
+$('#macroAdd').onclick = async () => {
+  const name = await prompt2('Новая команда', 'Название кнопки:'); if (!name) return;
+  const cmd = await prompt2('Новая команда', 'Команда (несколько — через && или с новой строки):', '', true); if (!cmd) return;
+  await saveSettings({ macros: [...(set().macros || []), { name, cmd: cmd.replace(/\r?\n/g, '\r') }] }); renderMacros();
+};
+
+// ================== ПАНЕЛЬ ИНСТРУМЕНТОВ И МЕНЮ ==================
+function toggleMulti() {
+  multi = !multi; $('#tbMulti').classList.toggle('on', multi); document.body.classList.toggle('multi-on', multi);
+  toast(multi ? 'МультиВвод включён: то, что вы печатаете, уходит во ВСЕ подключённые вкладки' : 'МультиВвод выключен', 3500);
+}
+function toggleSplit() {
+  splitMode = !splitMode; $('#tbSplit').classList.toggle('on', splitMode);
+  if (splitMode) {
+    const others = [...tabs.keys()].filter(i => i !== activeId && tabs.get(i).kind !== 'sftp');
+    if (activeId === 'home' || !others.length) { splitMode = false; $('#tbSplit').classList.remove('on'); return toast('Для сплита нужны две открытые вкладки'); }
+    if (!secondId || !tabs.has(secondId) || secondId === activeId) secondId = others[others.length - 1];
+  }
+  layoutViews();
+}
+function fontSize(d) {
+  const fs = Math.max(9, Math.min(28, (set().fontSize || 14) + d));
+  saveSettings({ fontSize: fs }); for (const t of tabs.values()) if (t.term) t.term.options.fontSize = fs; fitAll();
+}
+async function doImport() {
+  const r = await api.importMoba();
+  S = r.store; renderTree();
+  if (r.found != null) toast(r.count ? `Импортировано сессий: ${r.count}. Пароли MobaXterm не переносятся — их спросит при первом входе.` : `Новых сессий не найдено (в файле: ${r.found})`, 6000);
+}
+function showHelp() {
+  menuAlert('Справка', [
+    'Импорт: в MobaXterm — Settings → Configuration → General → «Export sessions» (или правый клик по «User sessions» → Export), затем здесь «Импорт».',
+    'Двойной клик по сессии — подключиться. Правый клик — меню. Сессии можно перетаскивать между папками.',
+    'Выделение текста — копирует. Правый клик в терминале — вставка (Shift+правый клик — меню).',
+    'Ctrl+Shift+T — новая сессия · Ctrl+Tab — следующая вкладка · Ctrl+Shift+W — закрыть вкладку · Ctrl+L — заблокировать · Ctrl+колесо — размер шрифта.',
+    'R — переподключиться в закрытой вкладке. МультиВвод — печать сразу во все сервера.',
+    'Мастер-пароль (Настройки) защищает вход в программу и сохранённые пароли серверов.'
+  ]);
+}
+function menuAlert(title, lines) {
+  $('#promptTitle').textContent = title; $('#promptText').innerHTML = '';
+  lines.forEach(l => $('#promptText').append(h('p', { style: 'margin:0 0 8px' }, l)));
+  $('#promptInput').hidden = true; $('#promptArea').hidden = true;
+  $('#promptOk').onclick = () => hideModal('#dlgPrompt');
+  showModal('#dlgPrompt');
+}
+
+$('#tbSession').onclick = () => openSessionDialog();
+$('#homeNew').onclick = () => openSessionDialog();
+$('#tbServers').onclick = () => showPane('sessions');
+$('#tbMacros').onclick = () => showPane('macros');
+$('#tbSplit').onclick = toggleSplit;
+$('#tbMulti').onclick = toggleMulti;
+$('#tbImport').onclick = doImport;
+$('#homeImport').onclick = doImport;
+$('#tbHelp').onclick = showHelp;
+$('#tbExit').onclick = () => window.close();
+
+const MENUS = {
+  terminal: () => [
+    { label: 'Новая сессия…   Ctrl+Shift+T', fn: () => openSessionDialog() },
+    { label: 'Переподключить вкладку', fn: () => reconnect(activeId) },
+    { label: 'Очистить экран', fn: () => { const t = tabs.get(activeId); t && t.term && t.term.clear(); } },
+    { label: 'Закрыть вкладку   Ctrl+Shift+W', fn: () => activeId !== 'home' && closeTab(activeId) },
+    '-', { label: 'Выход', fn: () => window.close() }],
+  sessions: () => [
+    { label: 'Новая сессия…', fn: () => openSessionDialog() },
+    { label: 'Новая папка…', fn: async () => { const n = await prompt2('Новая папка', 'Название:'); if (n) { S = await api.addFolder(n.replace(/\//g, '-')); renderTree(); } } },
+    '-', { label: 'Импорт из MobaXterm…', fn: doImport },
+    { label: 'Сохранить список сессий в файл…', fn: () => api.exportJson() }],
+  view: () => [
+    { label: 'Показать/скрыть левую панель', fn: () => toggleSide() },
+    { label: 'Сплит экрана', fn: toggleSplit },
+    { label: 'Шрифт крупнее   Ctrl+колесо', fn: () => fontSize(1) },
+    { label: 'Шрифт мельче', fn: () => fontSize(-1) },
+    { label: 'Полный экран   F11', fn: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }],
+  tunnels: () => [{ label: 'Управление туннелями…', fn: openTunnels }],
+  tools: () => [
+    ...TOOLS(), '-',
+    { label: (multi ? '✔ ' : '') + 'МультиВвод', fn: toggleMulti },
+    { label: 'Быстрые команды', fn: () => showPane('macros') },
+    { label: 'Файлы SFTP', fn: () => showPane('sftp') },
+    '-', { label: '🔒 Заблокировать   Ctrl+L', fn: lockNow },
+    { label: 'Настройки…', fn: () => openSettings() }],
+  help: () => [{ label: 'Справка и горячие клавиши', fn: showHelp }, { label: '🆕 Что нового', fn: () => openSettings('news') }, { label: 'Версии и обновления', fn: () => openSettings('versions') }, { label: 'О программе', fn: () => openSettings('about') }]
+};
+$$('.menu').forEach(m => m.onclick = e => {
+  const r = m.getBoundingClientRect();
+  menu({ preventDefault() { }, stopPropagation() { }, clientX: r.left, clientY: r.bottom }, MENUS[m.dataset.menu]());
+  m.classList.add('open');
+});
+
+// ================== НАСТРОЙКИ ==================
+let APP = { version: '' };
+api.appInfo().then(i => { APP = i; });
+const cmpVer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+function tagEl(t) { const g = CHANGELOG_TAGS[t] || CHANGELOG_TAGS.new; return h('span', { class: 'ctag', style: `background:${g.color}` }, g.label); }
+function renderNews() {
+  const box = $('#newsBox'); box.innerHTML = '';
+  CHANGELOG.forEach((r, i) => {
+    const counts = {}; r.items.forEach(([t]) => counts[t] = (counts[t] || 0) + 1);
+    box.append(h('div', { class: 'news' + (i ? ' old' : '') },
+      h('h3', {}, `Версия ${r.v}`, r.v === APP.version ? h('span', { class: 'tag' }, 'ТЕКУЩАЯ') : null, h('span', { class: 'date' }, r.date + (r.title ? ' · ' + r.title : ''))),
+      h('div', { class: 'ccounts' }, Object.keys(CHANGELOG_TAGS).filter(t => counts[t]).map(t => [t, counts[t]]).map(([t, n]) => h('span', { class: 'ccount', style: `border-color:${CHANGELOG_TAGS[t].color};color:${CHANGELOG_TAGS[t].color}` }, `${CHANGELOG_TAGS[t].label} · ${n}`))),
+      h('ul', { class: 'citems' }, r.items.map(([t, txt]) => h('li', {}, tagEl(t), h('span', {}, txt))))));
+  });
+}
+function renderVersions() {
+  $('#verCur').textContent = APP.version;
+  const box = $('#verList'); box.innerHTML = '';
+  CHANGELOG.forEach(r => box.append(h('div', { class: 'ver' }, h('b', {}, 'v' + r.v), h('span', { class: 'date' }, r.date), h('span', { style: 'flex:1' }, r.title || ''),
+    h('span', { class: 'ccounts' }, Object.keys(CHANGELOG_TAGS).filter(t => r.items.some(i => i[0] === t)).map(t => h('i', { class: 'cdot', title: CHANGELOG_TAGS[t].label, style: `background:${CHANGELOG_TAGS[t].color}` }))),
+    r.v === APP.version ? h('span', { class: 'cur' }, '● установлена') : null)));
+}
+let updInfo = null;
+async function checkUpdates(silent) {
+  if (!silent) $('#verUpd').textContent = 'Проверка обновлений…';
+  const r = await api.checkUpdate();
+  const el = $('#verUpd'); el.className = '';
+  if (!r.ok) { if (!silent) el.textContent = r.error; return; }
+  if (r.latest && cmpVer(r.latest, APP.version) > 0) {
+    updInfo = r; el.className = 'new'; el.textContent = `Доступна версия ${r.latest}! `;
+    el.append(h('a', { href: '#', onclick: e => { e.preventDefault(); api.openUrl(r.url); } }, 'Скачать установщик'));
+    $$('.settab[data-set=versions]').forEach(b => { if (!b.querySelector('.tag-new')) b.append(h('span', { class: 'tag-new' }, 'NEW')); });
+    if (silent) toast(`Вышла новая версия APEX Term ${r.latest} — Настройки → Версии`, 6000);
+  } else el.textContent = 'У вас последняя версия ✔';
+}
+function setTab(k) { $$('.settab').forEach(b => b.classList.toggle('sel', b.dataset.set === k)); $$('.setpane').forEach(p => p.hidden = p.id !== 'set-' + k); if (k === 'versions') checkUpdates(); }
+$$('.settab').forEach(b => b.onclick = () => setTab(b.dataset.set));
+function openSettings(tab = 'general') {
+  const st = set();
+  $('#setFont').value = st.fontSize || 14; $('#setTheme').value = st.theme || 'moba'; $('#setCursor').value = st.cursor || 'block';
+  $('#setCopy').checked = st.copyOnSelect !== false; $('#setPaste').checked = st.rightClickPaste !== false; $('#setBell').checked = !!st.bell;
+  $('#setConfirm').checked = !!st.confirmClose; $('#setRestore').checked = !!st.restore; $('#setUpdates').checked = st.checkUpdates !== false;
+  $('#setAutoLock').value = String(st.autoLock || 0); $('#setLockMin').checked = !!st.lockOnMinimize;
+  $('#aboutVer').textContent = `Версия ${APP.version} · Electron ${APP.electron}`;
+  masterState(); renderNews(); renderVersions(); setTab(tab);
+  showModal('#dlgSettings');
+}
+function masterState() {
+  $('#masterState').textContent = S.hasMaster ? '✅ включена' : '⚠ выключена';
+  $('#setMaster').textContent = S.hasMaster ? 'Сменить мастер-пароль' : 'Задать мастер-пароль';
+  $('#delMaster').hidden = !S.hasMaster; $('#setAutoLock').disabled = !S.hasMaster; $('#setLockMin').disabled = !S.hasMaster;
+}
+$('#tbSettings').onclick = () => openSettings();
+$('#verCheck').onclick = () => checkUpdates();
+$('#setImport2').onclick = doImport;
+$('#setOk').onclick = async () => {
+  await saveSettings({ fontSize: +$('#setFont').value || 14, theme: $('#setTheme').value, cursor: $('#setCursor').value, copyOnSelect: $('#setCopy').checked,
+    rightClickPaste: $('#setPaste').checked, bell: $('#setBell').checked, confirmClose: $('#setConfirm').checked, restore: $('#setRestore').checked,
+    checkUpdates: $('#setUpdates').checked, autoLock: +$('#setAutoLock').value, lockOnMinimize: $('#setLockMin').checked });
+  for (const t of tabs.values()) if (t.term) { t.term.options.fontSize = (t.session && t.session.fontSize) || set().fontSize; t.term.options.theme = THEMES[(t.session && t.session.theme) || set().theme]; t.term.options.cursorStyle = set().cursor; }
+  fitAll(); armAutoLock(); hideModal('#dlgSettings');
+};
+$('#setExport').onclick = () => api.exportJson();
+let masterMode = 'set';
+function openMaster(mode) {
+  masterMode = mode;
+  $('#mOld').value = $('#mNew').value = $('#mNew2').value = ''; $('#mErr').textContent = '';
+  $('#mOldL').hidden = !S.hasMaster; $('#mNewBox').hidden = mode === 'remove';
+  $('#mOk').textContent = mode === 'remove' ? 'Отключить защиту' : 'Сохранить';
+  showModal('#dlgMaster'); setTimeout(() => (S.hasMaster ? $('#mOld') : $('#mNew')).focus(), 30);
+}
+$('#setMaster').onclick = () => openMaster('set');
+$('#delMaster').onclick = () => openMaster('remove');
+$('#mOk').onclick = async () => {
+  $('#mErr').textContent = 'Подождите…';
+  let r;
+  if (masterMode === 'remove') r = await api.removeMaster($('#mOld').value);
+  else {
+    if ($('#mNew').value !== $('#mNew2').value) return $('#mErr').textContent = 'Пароли не совпадают';
+    r = await api.setMaster($('#mOld').value, $('#mNew').value);
+  }
+  if (!r.ok) return $('#mErr').textContent = r.error;
+  S = await api.getStore(); masterState(); armAutoLock();
+  $('#dlgMaster').classList.remove('show');
+  toast(masterMode === 'remove' ? 'Защита отключена' : 'Мастер-пароль установлен. Все сохранённые пароли перешифрованы.', 4000);
+};
+$('#dlgMaster').addEventListener('keydown', e => { if (e.key === 'Enter') $('#mOk').click(); });
+api.onMinimize(() => { if (S && S.hasMaster && set().lockOnMinimize) lockNow(); });
+
+// звук сигнала терминала
+let actx = null;
+function beep() { try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 880; g.gain.value = .05; o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + .12); } catch { } }
+
+// открытые сессии — для восстановления при запуске
+function saveOpenSessions() {
+  if (!S) return;
+  const ids = [...new Set([...tabs.values()].filter(t => t.session && t.kind !== 'browser' ? t.status === 'on' : t.session).map(t => t.session.id))];
+  saveSettings({ lastOpen: ids });
+}
+
+// ================== ТУННЕЛИ ==================
+let tunEdit = null;
+async function openTunnels() {
+  const sel = $('#tunSess'); sel.innerHTML = '';
+  S.sessions.filter(x => !x.type || x.type === 'ssh' || x.type === 'sftp').forEach(x => sel.append(h('option', { value: x.id }, `${x.name} (${x.host})`)));
+  renderTunnels(await api.tunnelList());
+  tunReset();
+  showModal('#dlgTunnels');
+}
+function tunReset() { tunEdit = null; $('#tunLocal').value = ''; $('#tunRPort').value = ''; $('#tunRHost').value = '127.0.0.1'; $('#tunName').value = ''; $('#tunAuto').checked = false; $('#tunLegend').textContent = 'Новый туннель'; $('#tunSave').textContent = '＋ Добавить'; }
+function renderTunnels(list) {
+  const tb = $('#tunList'); if (!tb) return; tb.innerHTML = '';
+  if (!list.length) tb.append(h('tr', {}, h('td', { colspan: 7, class: 'hint small' }, 'Туннелей пока нет — добавьте ниже.')));
+  for (const t of list) {
+    const s = S.sessions.find(x => x.id === t.sessionId);
+    tb.append(h('tr', {},
+      h('td', {}, h('span', { class: 'tdot ' + t.status, title: t.status === 'on' ? 'работает' : t.status === 'wait' ? 'запуск…' : 'остановлен' })),
+      h('td', {}, t.name, t.error ? h('div', { class: 'terr' }, t.error) : null),
+      h('td', {}, s ? s.name : '— удалён —'),
+      h('td', {}, h('a', { href: '#', onclick: e => { e.preventDefault(); api.clipWrite(`127.0.0.1:${t.localPort}`); toast('Адрес скопирован'); } }, `127.0.0.1:${t.localPort}`)),
+      h('td', {}, `${t.remoteHost}:${t.remotePort}`),
+      h('td', {}, t.autoStart ? '✔' : ''),
+      h('td', { style: 'white-space:nowrap;text-align:right' },
+        t.status === 'on' ? h('button', { onclick: async () => renderTunnels(await api.tunnelStop(t.id)) }, '■ Стоп')
+          : h('button', { onclick: async () => { const r = await api.tunnelStart(t.id); if (!r.ok) toast(r.error, 5000); else toast(`Туннель запущен: 127.0.0.1:${t.localPort}`); } }, '▶ Старт'),
+        h('button', { onclick: () => { tunEdit = t; $('#tunSess').value = t.sessionId; $('#tunLocal').value = t.localPort; $('#tunRHost').value = t.remoteHost; $('#tunRPort').value = t.remotePort; $('#tunName').value = t.name; $('#tunAuto').checked = t.autoStart; $('#tunLegend').textContent = 'Изменить туннель'; $('#tunSave').textContent = '✔ Сохранить'; } }, '✎'),
+        h('button', { onclick: async () => { if (confirm(`Удалить туннель «${t.name}»?`)) renderTunnels(await api.tunnelDelete(t.id)); } }, '✕'))));
+  }
+}
+api.onTunnels(list => { if ($('#dlgTunnels').classList.contains('show')) renderTunnels(list); });
+$('#tunSave').onclick = async () => {
+  try {
+    const list = await api.tunnelSave({ id: tunEdit && tunEdit.id, sessionId: $('#tunSess').value, localPort: $('#tunLocal').value, remoteHost: $('#tunRHost').value, remotePort: $('#tunRPort').value, name: $('#tunName').value.trim(), autoStart: $('#tunAuto').checked });
+    renderTunnels(list); tunReset();
+  } catch (e) { toast(e.message.replace(/^.*Error: /, '')); }
+};
+$('#tbTunnel').onclick = openTunnels;
+
+// ================== ИНСТРУМЕНТЫ ==================
+function toolDialog(title, ...body) { $('#toolTitle').textContent = title; const b = $('#toolBody'); b.innerHTML = ''; b.append(...body); showModal('#dlgTool'); }
+function toolKeygen() {
+  const out = h('textarea', { class: 'toolout', readonly: true, style: 'height:150px' });
+  const pub = h('textarea', { class: 'toolout', readonly: true, style: 'height:60px' });
+  const type = h('select', {}, h('option', { value: 'ed25519' }, 'Ed25519 (рекомендуется)'), h('option', { value: 'rsa' }, 'RSA 4096'));
+  const comment = h('input', { value: 'apex-term' }), pass = h('input', { type: 'password', placeholder: 'необязательно' });
+  let key = null;
+  const save = h('button', { class: 'btn', disabled: true, onclick: async () => { const r = await api.saveKey(key.private, key.public); if (r.ok) toast('Сохранено: ' + r.path, 5000); } }, '💾 Сохранить ключ');
+  toolDialog('Генератор SSH-ключей',
+    h('div', { class: 'toolrow' }, h('label', {}, 'Тип', type), h('label', {}, 'Комментарий', comment), h('label', {}, 'Пароль ключа', pass),
+      h('button', { class: 'btn ok', onclick: async () => { key = await api.keygen(type.value, comment.value, pass.value); out.value = key.private; pub.value = key.public; save.disabled = false; } }, 'Создать')),
+    h('p', { class: 'hint small', style: 'text-align:left;padding:0' }, 'Публичный ключ — добавьте на сервер в ~/.ssh/authorized_keys:'), pub,
+    h('div', { class: 'toolrow', style: 'margin-top:8px' }, h('button', { class: 'btn', onclick: () => { if (pub.value) { api.clipWrite(pub.value); toast('Публичный ключ скопирован'); } } }, '⎘ Копировать публичный'), save),
+    h('p', { class: 'hint small', style: 'text-align:left;padding:0' }, 'Приватный ключ — никому не передавайте:'), out);
+}
+function toolPort() {
+  const host = h('input', { placeholder: '1.2.3.4' }), port = h('input', { type: 'number', value: '22' }), out = h('div', { class: 'toolout' });
+  const t = tabs.get(activeId); if (t && t.session && t.session.host) host.value = t.session.host;
+  const go = async () => { out.textContent += `${host.value}:${port.value} … `; const r = await api.portCheck(host.value.trim(), port.value); out.textContent += (r.ok ? `✔ открыт (${r.ms} мс)` : `✖ ${r.error}`) + '\n'; };
+  port.onkeydown = e => { if (e.key === 'Enter') go(); };
+  toolDialog('Проверка порта', h('div', { class: 'toolrow' }, h('label', {}, 'Хост', host), h('label', { style: 'flex:0 0 110px' }, 'Порт', port), h('button', { class: 'btn ok', onclick: go }, 'Проверить')),
+    h('div', { class: 'toolrow' }, ...[22, 80, 443, 2053, 8443].map(p => h('button', { class: 'btn', onclick: () => { port.value = p; go(); } }, String(p)))), out);
+}
+function toolPassgen() {
+  const len = h('input', { type: 'number', value: '20', min: '8', max: '128' }), sym = h('input', { type: 'checkbox', checked: true }), out = h('div', { class: 'toolout', style: 'font-size:15px' });
+  const gen = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789' + (sym.checked ? '!@#$%^&*-_=+' : ''); const r = crypto.getRandomValues(new Uint32Array(+len.value || 20)); out.textContent = [...r].map(x => A[x % A.length]).join(''); };
+  toolDialog('Генератор паролей', h('div', { class: 'toolrow' }, h('label', { style: 'flex:0 0 120px' }, 'Длина', len), h('label', { class: 'chk', style: 'flex-direction:row;flex:none' }, sym, 'Спецсимволы'),
+    h('button', { class: 'btn ok', onclick: gen }, 'Создать'), h('button', { class: 'btn', onclick: () => { api.clipWrite(out.textContent); toast('Пароль скопирован'); } }, '⎘ Копировать')), out);
+  gen();
+}
+const TOOLS = () => [
+  { label: '🔑 Генератор SSH-ключей', fn: toolKeygen },
+  { label: '🔌 Проверка порта', fn: toolPort },
+  { label: '🎲 Генератор паролей', fn: toolPassgen },
+  '-', { label: '🔀 SSH-туннели', fn: openTunnels },
+  { label: '⌨ Быстрые команды', fn: () => showPane('macros') },
+  { label: '📁 Файлы SFTP', fn: () => showPane('sftp') }];
+function popup(btn, items) { const r = btn.getBoundingClientRect(); menu({ preventDefault() { }, stopPropagation() { }, clientX: r.left, clientY: r.bottom }, items); }
+$('#tbTools').onclick = e => popup(e.currentTarget, TOOLS());
+$('#tbSessions').onclick = e => popup(e.currentTarget, S.sessions.length ? S.sessions.slice().sort((a, b) => (a.folder + a.name).localeCompare(b.folder + b.name, 'ru', { numeric: true })).map(s => ({ label: `${s.folder ? s.folder + ' › ' : ''}${s.name}`, fn: () => openSession(s) })) : [{ label: 'Сессий пока нет', fn() { } }]);
+$('#tbView').onclick = e => popup(e.currentTarget, MENUS.view());
+
+// ================== ГОРЯЧИЕ КЛАВИШИ ==================
+window.addEventListener('keydown', e => {
+  if ($('#lock').classList.contains('show')) return;
+  if (e.ctrlKey && e.shiftKey && e.code === 'KeyT') { e.preventDefault(); openSessionDialog(); }
+  else if (e.ctrlKey && e.shiftKey && e.code === 'KeyW') { e.preventDefault(); if (activeId !== 'home') closeTab(activeId); }
+  else if (e.ctrlKey && !e.shiftKey && e.code === 'KeyL') { e.preventDefault(); lockNow(); }
+  else if (e.ctrlKey && e.code === 'Tab') {
+    e.preventDefault(); const ids = ['home', ...tabs.keys()]; const i = ids.indexOf(activeId);
+    activate(ids[(i + (e.shiftKey ? ids.length - 1 : 1)) % ids.length]);
+  }
+  else if (e.code === 'F11') { e.preventDefault(); MENUS.view()[4].fn(); }
+}, true);
+window.addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); fontSize(e.deltaY < 0 ? 1 : -1); } }, { passive: false });
+
+boot();
