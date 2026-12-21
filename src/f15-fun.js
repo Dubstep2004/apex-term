@@ -263,10 +263,30 @@ function gameMemory(body) {
   reset();
 }
 
+// ================= обновления: повтор при ошибке и запомненная новая версия =================
+// Если при запуске GitHub не ответил (нет сети, лимит запросов) — пробуем ещё через 2 и 15 минут.
+// Найденную новую версию запоминаем: при следующем запуске плашка появится сразу, даже без интернета.
+const _checkUpd15 = checkUpdates;
+checkUpdates = async function (silent) {
+  let r;
+  try { r = await _checkUpd15(silent); } catch (e) { r = { ok: false, error: String(e) }; }
+  if (r && r.ok && r.latest && cmpVer(r.latest, APP.version) > 0) { if ((set().lastUpd || {}).latest !== r.latest) saveSettings({ lastUpd: { latest: r.latest, url: r.url, page: r.page, size: r.size || 0, digest: r.digest || '' } }).catch(() => { }); }
+  else if (r && r.ok && set().lastUpd) saveSettings({ lastUpd: null }).catch(() => { });
+  if (silent && (!r || !r.ok)) { checkUpdates.fails = (checkUpdates.fails || 0) + 1; if (checkUpdates.fails <= 2) setTimeout(() => checkUpdates(true), checkUpdates.fails === 1 ? 120000 : 900000); }
+  else checkUpdates.fails = 0;
+  return r;
+};
+function showCachedUpdate() {
+  const u = set().lastUpd;
+  if (!u || !u.latest || !APP || !APP.version || cmpVer(u.latest, APP.version) <= 0 || set().checkUpdates === false) return;
+  if (!updInfo) updInfo = { ...u, notes: '' };
+  showUpdBar(u);
+}
+
 // ================= запуск =================
 const _boot15 = boot;
 boot = async function () {
   await _boot15();
-  if (S && !S.locked) { XP.render(); seasonalEvent(); }
+  if (S && !S.locked) { XP.render(); seasonalEvent(); try { showCachedUpdate(); } catch { } }
 };
 boot();

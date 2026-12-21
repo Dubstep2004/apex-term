@@ -1076,11 +1076,22 @@ ipcMain.handle('tool:port', (_e, host, port) => new Promise(res => {
 
 // ---------- Обновления (GitHub Releases) ----------
 const { net: enet } = require('electron');
+// запасной способ: страница github.com/…/releases/latest перенаправляет на …/tag/vX.Y.Z — без лимита API
+async function updateCheckFallback(status) {
+  try {
+    const r = await enet.fetch('https://github.com/Dubstep2004/apex-term/releases/latest', { headers: { 'User-Agent': 'APEX-Term' } });
+    const loc = r.url || r.headers.get('location') || '';
+    const m = loc.match(/\/tag\/v?([\w.\-]+)$/);
+    if (!m) return { ok: false, error: 'GitHub ответил ' + status };
+    const v = m[1], base = 'https://github.com/Dubstep2004/apex-term/releases';
+    return { ok: true, latest: v, url: `${base}/download/v${v}/APEX-Term-Setup-${v}.exe`, size: 0, digest: '', page: `${base}/tag/v${v}`, notes: '', fallback: true };
+  } catch { return { ok: false, error: 'GitHub ответил ' + status }; }
+}
 ipcMain.handle('update:check', async () => {
   try {
     const r = await enet.fetch('https://api.github.com/repos/Dubstep2004/apex-term/releases/latest', { headers: { 'User-Agent': 'APEX-Term' } });
     if (r.status === 404) return { ok: true, latest: null };
-    if (!r.ok) return { ok: false, error: 'GitHub ответил ' + r.status };
+    if (!r.ok) return await updateCheckFallback(r.status); // лимит API GitHub (403/429) — узнаём версию по странице релиза
     const j = await r.json();
     const exe = (j.assets || []).find(a => /^APEX-Term-Setup-.*\.exe$/i.test(a.name)) || (j.assets || []).find(a => /setup.*\.exe$/i.test(a.name) && !/web/i.test(a.name));
     return { ok: true, latest: (j.tag_name || '').replace(/^v/, ''), url: exe ? exe.browser_download_url : j.html_url, size: exe ? exe.size : 0, digest: exe ? exe.digest || '' : '', page: j.html_url, notes: j.body || '' };

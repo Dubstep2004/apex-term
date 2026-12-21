@@ -60,8 +60,9 @@ async function boot() {
     const pend = await api.openPending(); const ps = pend && S.sessions.find(x => x.id === pend); if (ps) openSession(ps);
     api.onOpenSession(id => { const x = S.sessions.find(y => y.id === id); if (x) openSession(x); });
     APP = await api.appInfo();
-    if (set().lastSeenVersion !== APP.version) { const first = !set().lastSeenVersion; await saveSettings({ lastSeenVersion: APP.version }); if (!first) openSettings('news'); }
+    // проверка обновлений ставится первой — что бы ни случилось дальше, плашка «Вышла новая версия» появится
     if (set().checkUpdates !== false) setTimeout(() => checkUpdates(true), 4000);
+    try { if (set().lastSeenVersion !== APP.version) { const first = !set().lastSeenVersion; await saveSettings({ lastSeenVersion: APP.version }); if (!first) openSettings('news'); } } catch (e) { console.error(e); }
   }
 }
 function showLock() {
@@ -1102,12 +1103,12 @@ function showUpdBar(r) {
 }
 function hideUpdBar() { $('#updbar').hidden = true; document.documentElement.style.setProperty('--updh', '0px'); requestAnimationFrame(fitAll); }
 async function checkUpdates(silent) {
-  const st = $('#updState') || document.createElement('span'), vu = $('#verUpd');
+  const st = $('#updState') || document.createElement('span'), vu = $('#verUpd') || document.createElement('span');
   if (!silent) { st.textContent = vu.textContent = 'Проверяю GitHub…'; st.className = vu.className = ''; }
   const r = await api.checkUpdate();
   updChecked = new Date();
   const when = ' · проверено ' + updChecked.toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' });
-  if (!r.ok) { if (!silent) st.textContent = vu.textContent = r.error + when; return; }
+  if (!r.ok) { if (!silent && vu) st.textContent = vu.textContent = r.error + when; return r; }
   if (r.latest && cmpVer(r.latest, APP.version) > 0) {
     updInfo = r;
     st.className = vu.className = 'new';
@@ -1116,6 +1117,7 @@ async function checkUpdates(silent) {
     $$('.settab[data-set=versions]').forEach(b => { if (!b.querySelector('.tag-new')) b.append(h('span', { class: 'tag-new' }, 'NEW')); });
     showUpdBar(r);
   } else { st.textContent = vu.textContent = `У вас последняя версия ${APP.version} ✔` + when; }
+  return r;
 }
 async function installUpdate() {
   if (!updInfo) return;
