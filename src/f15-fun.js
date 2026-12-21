@@ -48,7 +48,7 @@ function todayEvent(d = new Date()) {
 function seasonalEvent() {
   if (!S || S.locked || DETACH || sub('display').events === false) return;
   const ev = todayEvent(); if (!ev) return;
-  const day = new Date().toISOString().slice(0, 10);
+  const n = new Date(), day = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; // местная дата, не UTC
   if (set().lastEvent === day) return;
   saveSettings({ lastEvent: day }).catch(() => { });
   setTimeout(() => {
