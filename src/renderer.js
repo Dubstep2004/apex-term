@@ -23,6 +23,8 @@ let S = null;                 // хранилище из main
 const tabs = new Map();       // id -> tab
 let activeId = 'home', splitMode = false, secondId = null, multi = false;
 let tabSeq = 0;
+// в отдельном окне у вкладок свой префикс, чтобы номера не совпадали с главным окном
+const TABP = (() => { try { const w = new URLSearchParams(location.search).get('wid'); return w ? `w${w.replace(/\D/g, '')}t` : 't'; } catch { return 't'; } })();
 
 const OLD_THEME = { black: 'win11dark', solar: 'solardark', light: 'win11light' };
 const sub = k => (S && S.settings[k]) || {};
@@ -49,6 +51,7 @@ async function boot() {
   applyUI();
   renderTree(); renderRecent(); renderMacros(); applySidebarWidth();
   armAutoLock();
+  if (!boot.done && window.DETACH) { boot.done = true; APP = await api.appInfo(); return; } // отдельное окно: только своя вкладка
   if (!boot.done) {
     boot.done = true;
     const start = sub('misc').startTab || (set().restore ? 'restore' : 'home');
@@ -441,7 +444,7 @@ function makeTabEl(t, iconName) {
 function setStatus(t, st) { t.status = st; const d = t.tabEl && t.tabEl.querySelector('.sd'); if (d) d.className = 'sd ' + st; renderTree(); }
 
 function openSshTab({ session = null, quick = null, title, noShell = false, telnet = false, local = false, shell = null }) {
-  const id = 't' + (++tabSeq);
+  const id = TABP + (++tabSeq);
   if (session && !local && (session.type === 'serial' || session.type === 'shell' || session.type === 'wsl' || session.type === 'mosh')) local = true;
   const t = { id, session, quick, title, shell, kind: local ? 'local' : noShell ? 'sftp' : telnet ? 'telnet' : 'ssh', status: 'wait', mon: null, cpuHist: [], sftpPath: null };
   const view = h('div', { class: 'view', id: 'view-' + id });
@@ -565,7 +568,7 @@ async function pasteTo(t) {
 }
 
 function openBrowserTab(s) {
-  const id = 't' + (++tabSeq);
+  const id = TABP + (++tabSeq);
   const t = { id, session: s, title: s.name || s.url, kind: 'browser', status: 'on' };
   const wv = h('webview', { src: s.url, partition: 'persist:panels', allowpopups: false });
   const urlIn = h('input', { value: s.url, spellcheck: 'false', style: 'flex:1;padding:3px 8px;background:#20252e;border:1px solid var(--line);border-radius:3px;outline:none' });

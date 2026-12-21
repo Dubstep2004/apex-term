@@ -219,7 +219,7 @@ function parseCsv(text) {
 }
 
 // ---------- сейф паролей ----------
-function vaultPublic() { return (C.store().vault || []).map(({ secret, ...v }) => ({ ...v, hasSecret: !!secret })); }
+function vaultPublic() { return (C.store().vault || []).map(({ secret, totp, ...v }) => ({ ...v, hasSecret: !!secret, hasTotp: !!totp })); }
 
 // ---------- адаптеры файловых сессий (FTP, S3, файлы ПК) — интерфейс как у ssh2 sftp ----------
 const DIRMODE = 0o040755, FILEMODE = 0o100644;
@@ -692,4 +692,4 @@ function selfTestCli(ctx) {
   return true;
 }
 
-module.exports = { init, friendlyErr, logError, selfTestCli, execOn };
+module.exports = { init, friendlyErr, logError, selfTestCli, execOn, backupNow: t => backupNow(t), readLog: () => { try { return fs.readFileSync(LOG_FILE(), 'utf8').slice(-60000); } catch { return ''; } } };

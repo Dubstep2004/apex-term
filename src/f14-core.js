@@ -157,7 +157,7 @@ async function openVault() {
     if (!all.length) listBox.append(h('div', { class: 'hint' }, 'Сейф пуст. Добавьте пароли от панелей, почты, API-ключи — они шифруются так же, как пароли серверов.'));
     for (const v of list) {
       const sec = h('code', { class: 'vsec' }, v.hasSecret ? '••••••••' : '—');
-      listBox.append(h('div', { class: 'vrow' }, h('span', { class: 'vk' }, VKIND[v.kind][0]), h('div', { class: 'vmain' }, h('b', {}, v.title || '(без названия)'), h('div', { class: 'dim small pii' }, [v.login, v.url].filter(Boolean).join(' · ')), sec),
+      listBox.append(h('div', { class: 'vrow', 'data-vid': v.id }, h('span', { class: 'vk' }, VKIND[v.kind][0]), h('div', { class: 'vmain' }, h('b', {}, v.title || '(без названия)'), h('div', { class: 'dim small pii' }, [v.login, v.url].filter(Boolean).join(' · ')), sec),
         h('div', { class: 'acts' },
           v.login ? h('button', { class: 'btn mini', title: 'Копировать логин', onclick: () => { api.clipWrite(v.login); toast('Логин скопирован'); } }, '👤') : null,
           v.hasSecret ? h('button', { class: 'btn mini', title: 'Копировать (очистится через 30 с)', onclick: async () => { await api.vaultCopy(v.id); toast('Скопировано — буфер очистится через 30 секунд'); } }, '⎘') : null,
@@ -593,7 +593,7 @@ window.EXTRA_TOOL_GROUPS = () => [
 // ================= ЗАПУСК =================
 sftpEmpty();
 window.addEventListener('load', () => { setTimeout(() => { if (window.ach && S && !S.locked) { checkCountAch(); checkTimeAch(); } }, 4000); });
-boot();
+// boot() запускается в конце f15-fun.js — после всех дополнений 1.5
 
 // ================= Красивое окно «Что нового» при обновлении =================
 const TAG_BY_LABEL = { 'НОВОЕ': 'new', 'УЛУЧШЕНО': 'imp', 'ИСПРАВЛЕНО': 'fix', 'БЕЗОПАСНОСТЬ': 'sec' };
@@ -673,8 +673,14 @@ $('#setOk').onclick = async () => { await _setOk14b(); S = await api.getStore();
 // раздел «Серверы» в сейфе: IP, логины и пароли всех серверов
 async function vaultServers(box) {
   box.innerHTML = '';
-  const list = S.sessions.filter(s => s.type !== 'file' && s.type !== 'shell' && s.type !== 'wsl');
+  const list = S.sessions.filter(s => s.type !== 'file' && s.type !== 'shell' && s.type !== 'wsl')
+    .sort((a, b) => (a.name || a.host || '').localeCompare(b.name || b.host || '', 'ru', { numeric: true }));
+  const sq = ((box.closest('#toolBody') || document).querySelector('input[placeholder="🔍 Поиск"]') || {}).value || '';
+  const q = sq.trim().toLowerCase();
+  let shown = 0;
   for (const s of list) {
+    if (q && !`${s.name} ${s.host} ${s.user} ${s.url || ''} ${s.notes || ''}`.toLowerCase().includes(q)) continue;
+    shown++;
     const pw = h('code', { class: 'vsec' }, s.hasPassword ? '••••••••' : (s.auth === 'key' ? '🔑 вход по ключу' : '—'));
     box.append(h('div', { class: 'vrow' }, iconEl(s.icon, sessIcon(s)), h('div', { class: 'vmain' }, h('b', {}, s.name || s.host), h('div', { class: 'dim small pii' }, `${s.user || ''}${s.user ? '@' : ''}${s.host || s.url || ''}${s.port && s.host ? ':' + s.port : ''}`), pw),
       h('div', { class: 'acts' },
@@ -685,6 +691,7 @@ async function vaultServers(box) {
         h('button', { class: 'btn mini', title: 'Изменить', onclick: () => { hideModal('#dlgTool'); openSessionDialog(s); } }, '✎'))));
   }
   if (!list.length) box.append(h('div', { class: 'hint' }, 'Серверов пока нет'));
+  else if (!shown) box.append(h('div', { class: 'hint' }, 'Ничего не найдено'));
 }
 const _openVault14 = openVault;
 openVault = async function () {
@@ -696,6 +703,7 @@ openVault = async function () {
     h('button', { class: 'chip sel', onclick: e => { records.hidden = false; srv.hidden = true; [...body.querySelectorAll('.chips .chip')].forEach(c => c.classList.toggle('sel', c === e.currentTarget)); } }, '🔑 Записи'),
     h('button', { class: 'chip', onclick: async e => { records.hidden = true; srv.hidden = false; [...body.querySelectorAll('.chips .chip')].forEach(c => c.classList.toggle('sel', c === e.currentTarget)); await vaultServers(srv); } }, `🖥 Серверы (${S.sessions.length})`));
   records.before(tabs2); records.after(srv);
+  const sIn = body.querySelector('input[placeholder="🔍 Поиск"]'); if (sIn) sIn.addEventListener('input', () => { if (!srv.hidden) vaultServers(srv); });
   if (S.hasMaster) { const lk = h('button', { class: 'btn', onclick: () => { hideModal('#dlgTool'); lockNow(); } }, '🔒 Закрыть сейф'); body.querySelector('.p14bar').append(lk); }
 };
 // кнопка «Удалить APEX Term» в «О программе»
@@ -707,7 +715,7 @@ window.hostKeyChanged = function (id, p) {
   let done = false;
   const fin = v => { if (done) return; done = true; d.remove(); api.askReply(id, v); };
   const more = h('div', { class: 'hkmore', hidden: true },
-    h('div', {}, 'Сохранённый ключ: ', ...p.old.map(x => h('code', {}, x))), h('div', {}, 'Ключ сейчас: ', h('code', {}, p.fp)),
+    h('div', {}, 'Сохранённый ключ: ', ...p.old.map((x, i) => h('code', {}, x + ((p.times || [])[i] ? `  (сохранён ${new Date(p.times[i]).toLocaleString()})` : '  (дата неизвестна — сохранён до версии 1.5)')))), h('div', {}, 'Ключ сейчас: ', h('code', {}, p.fp)),
     h('p', { class: 'dim small' }, 'Если сервер недавно переустанавливали или обновляли — это нормально, примите новый ключ. Если нет — возможно, кто-то подменил сервер: откажитесь и проверьте отпечаток в панели хостинга.'));
   const d = h('div', { class: 'modal show', style: 'z-index:92' }, h('div', { class: 'dlg hkdlg' },
     h('div', { class: 'dlgtitle' }, `Подключение к ${isPrivacy() ? 'серверу' : p.host} (порт ${p.port})`, h('button', { class: 'x', onclick: () => fin(false) }, '✕')),

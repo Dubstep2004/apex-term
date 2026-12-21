@@ -16,7 +16,14 @@ const inv = (ch) => async (...a) => {
 const on = (ch) => (fn) => ipcRenderer.on(ch, (_e, ...a) => fn(...a));
 
 contextBridge.exposeInMainWorld('api', {
-  vaultState: inv('vault:state'), appUninstall: inv('app:uninstall'), vaultSessionSecret: inv('vault:sessionSecret'),
+  vaultState: inv('vault:state'),
+  // 1.5
+  winDetach: inv('win:detach'), winLook: inv('win:look'), badge: (n, url) => ipcRenderer.send('app:badge', n, url), flash: () => ipcRenderer.send('app:flash'),
+  totpSet: inv('totp:set'), totpCodes: inv('totp:codes'),
+  syncGet: inv('sync:get'), syncPickDir: inv('sync:pickDir'), syncSetup: inv('sync:setup'), syncOff: inv('sync:off'), syncNow: inv('sync:now'), syncPull: inv('sync:pull'), syncSkip: inv('sync:skip'),
+  onSyncAvailable: on('sync:available'), onSyncState: on('sync:state'),
+  reportBuild: inv('report:build'), reportSave: inv('report:save'), reportIssue: inv('report:issue'),
+  rdpTab: inv('rdp:tab'), rdpPlace: (id, r, v) => ipcRenderer.send('rdp:place', id, r, v), rdpClose: id => ipcRenderer.send('rdp:close', id), onRdpClosed: on('rdp:closed'), appUninstall: inv('app:uninstall'), vaultSessionSecret: inv('vault:sessionSecret'),
   srvExec: inv('srv:exec'), statusCheck: inv('status:check'), whois: inv('tool:whois'), dnsbl: inv('tool:dnsbl'), sslCheck: inv('tool:ssl'),
   iconsList: inv('icons:list'), iconsAdd: inv('icons:add'), iconsRemove: inv('icons:remove'),
   backupList: inv('backup:list'), backupNow: inv('backup:now'), backupRestore: inv('backup:restore'), backupOpen: inv('backup:open'),

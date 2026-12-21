@@ -1,0 +1,340 @@
+// APEX Term 1.5 — главный процесс: вкладка в отдельном окне, синхронизация сессий,
+// автозакрытие сейфа, масштаб и стиль Windows 11, значок-статус на панели задач,
+// RDP внутри вкладки, одноразовые коды 2FA (TOTP) и отчёт об ошибке.
+'use strict';
+const { app, BrowserWindow, nativeImage, safeStorage, dialog, shell, clipboard } = require('electron');
+const os = require('os');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+
+const isWin = process.platform === 'win32';
+let C = null;
+
+// ---------- TOTP (RFC 6238) ----------
+function base32Decode(s) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const clean = String(s || '').toUpperCase().replace(/[\s=-]/g, '');
+  let bits = '', out = [];
+  for (const ch of clean) { const v = A.indexOf(ch); if (v < 0) throw new Error('Секрет 2FA: допустимы буквы A–Z и цифры 2–7'); bits += v.toString(2).padStart(5, '0'); }
+  for (let i = 0; i + 8 <= bits.length; i += 8) out.push(parseInt(bits.slice(i, i + 8), 2));
+  if (!out.length) throw new Error('Пустой секрет 2FA');
+  return Buffer.from(out);
+}
+function totp(secret, { now = Date.now(), step = 30, digits = 6, algo = 'sha1' } = {}) {
+  const key = Buffer.isBuffer(secret) ? secret : base32Decode(secret);
+  const counter = Math.floor(now / 1000 / step);
+  const msg = Buffer.alloc(8); msg.writeUInt32BE(Math.floor(counter / 2 ** 32), 0); msg.writeUInt32BE(counter >>> 0, 4);
+  const hm = crypto.createHmac(algo, key).update(msg).digest();
+  const off = hm[hm.length - 1] & 15;
+  const bin = ((hm[off] & 127) << 24) | (hm[off + 1] << 16) | (hm[off + 2] << 8) | hm[off + 3];
+  return { code: String(bin % 10 ** digits).padStart(digits, '0'), left: step - Math.floor(now / 1000) % step, step };
+}
+// otpauth://totp/Name?secret=XXX&issuer=Y&digits=6&period=30
+function parseOtp(input) {
+  const s = String(input || '').trim();
+  if (/^otpauth:\/\//i.test(s)) {
+    const u = new URL(s);
+    return { secret: u.searchParams.get('secret') || '', digits: parseInt(u.searchParams.get('digits'), 10) || 6, step: parseInt(u.searchParams.get('period'), 10) || 30, algo: (u.searchParams.get('algorithm') || 'SHA1').toLowerCase() };
+  }
+  return { secret: s, digits: 6, step: 30, algo: 'sha1' };
+}
+
+// ---------- убрать личное из отчёта ----------
+function scrub(text) {
+  return String(text || '')
+    .replace(/\b(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}\b/g, 'x.x.x.x')
+    .replace(/\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){4,7}\b/gi, 'x:x::x')
+    .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, 'user@host')
+    .replace(/(password|passwd|pass|token|secret|key)(\s*[=:]\s*)\S+/gi, '$1$2***')
+    .replace(/C:\\Users\\[^\\\s]+/gi, 'C:\\Users\\USER').replace(/\/home\/[^/\s]+/g, '/home/USER');
+}
+
+function init(ctx) {
+  C = ctx;
+  const { ipcMain, send } = ctx;
+  const store = () => ctx.store();
+  const set = () => store().settings;
+
+  // ===== вкладка в отдельном окне =====
+  ipcMain.handle('win:detach', (_e, payload) => {
+    const main = ctx.win();
+    const b = main ? main.getBounds() : { x: 80, y: 80, width: 1100, height: 720 };
+    const w = new BrowserWindow({
+      width: Math.round(b.width * 0.8), height: Math.round(b.height * 0.8), x: b.x + 40, y: b.y + 40, minWidth: 600, minHeight: 400,
+      backgroundColor: '#1e2430', title: 'APEX Term', icon: path.join(__dirname, 'build', 'icon.png'),
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: false, webviewTag: true }
+    });
+    ctx.extraWins.add(w);
+    const n = ctx.extraWins.size + Math.floor(Math.random() * 1000);
+    w.loadFile(path.join(__dirname, 'src', 'index.html'), { query: { detach: Buffer.from(JSON.stringify(payload || {})).toString('base64'), wid: String(n) } });
+    w.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+    w.webContents.on('will-navigate', e => e.preventDefault());
+    const wc = w.webContents;
+    w.on('closed', () => {
+      ctx.extraWins.delete(w);
+      for (const [id, o] of ctx.tabOwner) if (o === wc) { ctx.closeConn(id); ctx.tabOwner.delete(id); }
+    });
+    return { ok: true };
+  });
+
+  // ===== масштаб интерфейса и стиль Windows 11 =====
+  const applyLook = w => {
+    if (!w || w.isDestroyed()) return;
+    const ui = set().ui || {};
+    try { w.webContents.setZoomFactor(Math.min(2, Math.max(0.7, (parseInt(ui.zoom, 10) || 100) / 100))); } catch { }
+    if (isWin && typeof w.setBackgroundMaterial === 'function') {
+      try { w.setBackgroundMaterial(ui.mica ? 'mica' : 'none'); if (ui.mica) w.setBackgroundColor('#00000000'); else w.setBackgroundColor('#1e2430'); } catch { }
+    }
+  };
+  ipcMain.handle('win:look', e => { applyLook(BrowserWindow.fromWebContents(e.sender)); return { ok: true, mica: isWin && /^10\.0\.2[2-9]\d{3}/.test(os.release()) }; });
+
+  // ===== значок на панели задач: красная точка, если сервер не отвечает =====
+  ipcMain.on('app:badge', (_e, down, dataUrl) => {
+    const w = ctx.win(); if (!w || w.isDestroyed()) return;
+    try {
+      if (down > 0 && dataUrl) w.setOverlayIcon(nativeImage.createFromDataURL(dataUrl), `Не отвечает серверов: ${down}`);
+      else w.setOverlayIcon(null, '');
+    } catch { }
+    try { const t = ctx.tray(); if (t) t.setToolTip(down > 0 ? `APEX Term — не отвечает серверов: ${down}` : 'APEX Term'); } catch { }
+  });
+  ipcMain.on('app:flash', () => { const w = ctx.win(); if (w && !w.isFocused()) try { w.flashFrame(true); } catch { } });
+
+  // ===== автозакрытие сейфа без подключений =====
+  let lastUse = Date.now();
+  ctx.touchVault = () => { lastUse = Date.now(); };
+  setInterval(() => {
+    const mins = parseInt((set().security || {}).vaultIdle, 10) || 0;
+    if (!mins || !ctx.hasMaster() || ctx.vaultLocked()) return;
+    if (ctx.conns.size) { lastUse = Date.now(); return; }
+    if (Date.now() - lastUse > mins * 60000) { ctx.lockVault(); lastUse = Date.now(); }
+  }, 30000).unref();
+
+  // ===== 2FA-коды (TOTP) для записей сейфа =====
+  ipcMain.handle('totp:set', (_e, id, input) => {
+    const v = (store().vault || []).find(x => x.id === id); if (!v) return { ok: false, error: 'Запись не найдена' };
+    if (!input) { delete v.totp; ctx.saveStore(store()); return { ok: true }; }
+    try { const o = parseOtp(input); totp(o.secret, o); v.totp = ctx.enc(JSON.stringify(o)); ctx.saveStore(store()); return { ok: true }; }
+    catch (e) { return { ok: false, error: e.message.startsWith('Секрет') || e.message.startsWith('Пустой') ? e.message : 'Не похоже на секрет 2FA: нужна строка из букв A–Z и цифр 2–7 или ссылка otpauth://' }; }
+  });
+  ipcMain.handle('totp:codes', () => {
+    const out = {};
+    for (const v of store().vault || []) if (v.totp) try { const o = JSON.parse(ctx.dec(v.totp)); out[v.id] = totp(o.secret, o); } catch { out[v.id] = { code: '——————', left: 0, error: true }; }
+    return out;
+  });
+
+  // ===== синхронизация сессий через папку (OneDrive, Яндекс Диск, флешка) =====
+  const SYNC_NAME = 'APEX-Term-sync.apexterm';
+  const deviceId = () => { const s = set(); if (!s.deviceId) { s.deviceId = crypto.randomUUID(); ctx.saveStore(store()); } return s.deviceId; };
+  const syncCfg = () => set().sync || {};
+  const syncPw = () => { try { return set().syncPw && safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(set().syncPw, 'base64')) : ''; } catch { return ''; } };
+  const syncFile = () => syncCfg().dir ? path.join(syncCfg().dir, SYNC_NAME) : '';
+  let syncTimer = null, applying = false, lastWritten = '';
+  function writeSync(force) {
+    const f = syncFile(), pw = syncPw();
+    if (!f || !pw || (!syncCfg().on && !force)) return { ok: false, error: 'Синхронизация не настроена' };
+    if (ctx.vaultLocked()) return { ok: false, error: 'Откройте сейф — без него пароли не выгрузить' };
+    // настройки не синхронизируем (у каждого ПК свои), только сессии, папки, туннели, сейф и ключи серверов
+    const { settings, ...data } = ctx.buildTransfer();
+    const json = JSON.stringify(data);
+    // на другом ПК есть свежие изменения, которые здесь ещё не загружены — не затираем их
+    if (!force) { const j = peekSync(); if (j && j.device !== deviceId() && j.at > (set().syncSeen || 0) && j.hash !== lastWritten) { send('sync:available', { deviceName: j.deviceName, at: j.at }); return { ok: false, error: 'Сначала загрузите изменения с другого компьютера' }; } }
+    const hash = crypto.createHash('sha256').update(json).digest('hex');
+    if (!force && hash === lastWritten) return { ok: true, same: true };
+    const salt = crypto.randomBytes(16).toString('base64');
+    const at = Date.now();
+    const body = ctx.aesEnc(ctx.kdf(pw, salt), json);
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f + '.tmp', JSON.stringify({ format: 'apexterm-sync', v: 1, device: deviceId(), deviceName: os.hostname(), at, salt, hash, data: body }));
+    fs.renameSync(f + '.tmp', f);
+    lastWritten = hash; set().syncSeen = at; set().syncLast = at;
+    return { ok: true, at };
+  }
+  ctx.saveHooks.push(() => {
+    if (applying || !syncCfg().on) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => { try { const r = writeSync(); if (r.ok && !r.same) send('sync:state', { at: r.at, dir: 'out' }); else if (!r.ok && !/Сначала загрузите|Откройте сейф/.test(r.error)) send('sync:state', { error: r.error }); } catch (e) { send('sync:state', { error: e.message }); } }, 8000);
+  });
+  function peekSync() {
+    const f = syncFile(); if (!f || !fs.existsSync(f)) return null;
+    try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); if (j.format !== 'apexterm-sync') return null; return j; } catch { return null; }
+  }
+  const currentHash = () => { try { if (ctx.vaultLocked()) return ''; const { settings, ...d } = ctx.buildTransfer(); return crypto.createHash('sha256').update(JSON.stringify(d)).digest('hex'); } catch { return ''; } };
+  function checkSync(notify = true) {
+    if (!syncCfg().on) return null;
+    const j = peekSync(); if (!j) return null;
+    if (j.device === deviceId()) { if (!lastWritten) lastWritten = j.hash; return null; }
+    if (j.at <= (set().syncSeen || 0) || j.hash === lastWritten) return null;
+    if (j.hash && j.hash === currentHash()) { set().syncSeen = j.at; lastWritten = j.hash; return null; } // у нас уже то же самое
+    const info = { deviceName: j.deviceName, at: j.at };
+    if (notify) send('sync:available', info);
+    return info;
+  }
+  setTimeout(() => checkSync(), 6000);
+  setInterval(() => checkSync(), 120000).unref();
+  ipcMain.handle('sync:get', () => ({ ...syncCfg(), hasPw: !!set().syncPw, last: set().syncLast || 0, file: syncFile(), pending: checkSync(false) }));
+  ipcMain.handle('sync:pickDir', async () => {
+    const r = await dialog.showOpenDialog(ctx.win(), { title: 'Папка для синхронизации (OneDrive, Яндекс Диск, Google Диск, флешка)', properties: ['openDirectory', 'createDirectory'] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+  ipcMain.handle('sync:setup', (_e, o) => {
+    if (!o || !o.dir) return { ok: false, error: 'Выберите папку' };
+    if (o.password != null && o.password !== '') {
+      if (o.password.length < 8) return { ok: false, error: 'Пароль синхронизации — минимум 8 символов' };
+      if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: 'Шифрование Windows недоступно' };
+      set().syncPw = safeStorage.encryptString(o.password).toString('base64');
+    }
+    if (!set().syncPw) return { ok: false, error: 'Задайте пароль синхронизации' };
+    set().sync = { dir: o.dir, on: o.on !== false };
+    // если в папке уже есть файл с другого ПК — проверим, что пароль подходит
+    const j = peekSync();
+    if (j) { try { ctx.aesDec(ctx.kdf(syncPw(), j.salt), j.data); } catch { set().sync.on = false; ctx.saveStore(store()); return { ok: false, error: 'В папке уже есть файл синхронизации с другим паролем. Введите тот же пароль, что на другом компьютере.' }; } }
+    applying = true; ctx.saveStore(store()); applying = false;
+    const other = j && j.device !== deviceId() ? { deviceName: j.deviceName, at: j.at } : null;
+    if (!other) { try { writeSync(true); } catch (e) { return { ok: false, error: e.message }; } }
+    return { ok: true, other };
+  });
+  ipcMain.handle('sync:off', () => { set().sync = { ...syncCfg(), on: false }; ctx.saveStore(store()); return { ok: true }; });
+  ipcMain.handle('sync:now', () => { try { return writeSync(true); } catch (e) { return { ok: false, error: e.message }; } });
+  ipcMain.handle('sync:pull', () => {
+    const j = peekSync(); if (!j) return { ok: false, error: 'Файл синхронизации не найден' };
+    if (ctx.vaultLocked()) return { ok: false, error: 'Откройте сейф' };
+    let data;
+    try { data = JSON.parse(ctx.aesDec(ctx.kdf(syncPw(), j.salt), j.data)); } catch { return { ok: false, error: 'Пароль синхронизации не подходит к файлу' }; }
+    try { ctx.backupNow && ctx.backupNow('перед синхронизацией'); } catch { }
+    applying = true;
+    try { ctx.applyTransfer(data, 'sync'); } finally { applying = false; }
+    set().syncSeen = j.at; lastWritten = j.hash; ctx.saveStore(store());
+    return { ok: true, store: ctx.publicStore() };
+  });
+  ipcMain.handle('sync:skip', () => { const j = peekSync(); if (j) { set().syncSeen = j.at; ctx.saveStore(store()); } return { ok: true }; });
+
+  // ===== отчёт об ошибке (без паролей и IP) =====
+  ipcMain.handle('report:build', async (_e, extra) => {
+    let log = '';
+    try { log = await ctx.readLog(); } catch { }
+    const s = set();
+    const safeSettings = JSON.stringify({ lang: s.lang, theme: s.theme, ui: s.ui, term: s.term && { scrollback: s.term.scrollback, gpu: s.term.gpu }, security: s.security && { lockMode: s.security.lockMode }, monInterval: s.monInterval }, null, 1);
+    const sessions = store().sessions.reduce((a, x) => { const k = x.type || 'ssh'; a[k] = (a[k] || 0) + 1; return a; }, {});
+    const text = [
+      '# APEX Term — отчёт об ошибке', '',
+      `Версия: ${app.getVersion()} · Electron ${process.versions.electron} · ${os.type()} ${os.release()} ${os.arch()}`,
+      `Память: ${Math.round(os.totalmem() / 2 ** 30)} ГБ · экранов: ${require('electron').screen.getAllDisplays().length}`,
+      `Сессий по типам: ${JSON.stringify(sessions)} · сейф: ${ctx.hasMaster() ? 'с паролем' : 'без пароля'}`, '',
+      '## Что случилось', scrub(extra && extra.what || '(не указано)'), '',
+      '## Настройки (без паролей)', '```', safeSettings, '```', '',
+      '## Журнал ошибок (последние строки)', '```', scrub(log).split('\n').slice(-120).join('\n'), '```'
+    ].join('\n');
+    return { ok: true, text };
+  });
+  ipcMain.handle('report:save', async (_e, text) => {
+    const r = await dialog.showSaveDialog(ctx.win(), { title: 'Сохранить отчёт', defaultPath: path.join(app.getPath('desktop'), `APEX-Term-report-${new Date().toISOString().slice(0, 10)}.md`) });
+    if (r.canceled) return { ok: false };
+    fs.writeFileSync(r.filePath, scrub(text)); return { ok: true, path: r.filePath };
+  });
+  ipcMain.handle('report:issue', (_e, text) => {
+    const body = scrub(text).slice(0, 6000);
+    shell.openExternal('https://github.com/Dubstep2004/apex-term/issues/new?title=' + encodeURIComponent('Ошибка в APEX Term ' + app.getVersion()) + '&body=' + encodeURIComponent(body));
+    return { ok: true };
+  });
+
+  // ===== RDP во вкладке =====
+  // mstsc запускается с файлом .rdp (размер под вкладку), окно встраивается в APEX Term (SetParent)
+  // и двигается вместе с вкладкой. Если встроить не вышло — остаётся обычным окном.
+  const rdps = new Map(); // tabId -> { proc, helper, hwnd }
+  let helper = null, helperBuf = '';
+  const helperWaiters = [];
+  function rdpHelper() {
+    if (helper && !helper.killed) return helper;
+    const ps = `
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Diagnostics; using System.Text;
+public static class Emb {
+  [DllImport("user32.dll")] public static extern IntPtr SetParent(IntPtr c, IntPtr p);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool r);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  public static IntPtr Find(int pid) { IntPtr found = IntPtr.Zero; EnumWindows((h, l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h)) { var sb = new StringBuilder(64); GetClassName(h, sb, 64); if (sb.ToString() == "TscShellContainerClass") { found = h; return false; } } return true; }, IntPtr.Zero); return found; }
+  public static void Embed(IntPtr c, IntPtr p) { int st = GetWindowLong(c, -16); st = (st & ~0x00C00000 & ~0x00040000 & ~0x80000000) | 0x40000000; SetWindowLong(c, -16, st); SetParent(c, p); }
+}
+'@
+while ($true) {
+  $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }
+  $a = $l.Split(' ')
+  try {
+    switch ($a[0]) {
+      'find' { $h = [Emb]::Find([int]$a[1]); [Console]::Out.WriteLine("hwnd " + $a[1] + " " + $h.ToInt64()) }
+      'embed' { [Emb]::Embed([IntPtr][long]$a[1], [IntPtr][long]$a[2]); [Console]::Out.WriteLine("ok embed") }
+      'move' { [Emb]::MoveWindow([IntPtr][long]$a[1], [int]$a[2], [int]$a[3], [int]$a[4], [int]$a[5], $true) | Out-Null }
+      'show' { [Emb]::ShowWindow([IntPtr][long]$a[1], [int]$a[2]) | Out-Null }
+    }
+  } catch { [Console]::Out.WriteLine("err " + $_.Exception.Message) }
+}`;
+    helper = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', ps], { windowsHide: true });
+    helper.stdout.on('data', d => {
+      helperBuf += d; let i;
+      while ((i = helperBuf.indexOf('\n')) >= 0) { const line = helperBuf.slice(0, i).trim(); helperBuf = helperBuf.slice(i + 1); const w = helperWaiters.findIndex(x => line.startsWith(x.prefix)); if (w >= 0) helperWaiters.splice(w, 1)[0].res(line); }
+    });
+    helper.on('exit', () => { helper = null; });
+    helper.on('error', () => { helper = null; });
+    return helper;
+  }
+  const hcmd = (line, wait) => new Promise(res => {
+    const h = rdpHelper(); if (!h) return res('');
+    if (wait) { helperWaiters.push({ prefix: wait, res }); setTimeout(() => res(''), 8000); }
+    h.stdin.write(line + '\n'); if (!wait) res('');
+  });
+  const ownHwnd = w => { const b = w.getNativeWindowHandle(); return b.length >= 8 ? b.readBigInt64LE(0).toString() : String(b.readInt32LE(0)); };
+  ipcMain.handle('rdp:tab', async (e, tabId, id, rect) => {
+    const s = store().sessions.find(x => x.id === id);
+    if (!s) return { ok: false, error: 'Сессия не найдена' };
+    if (!isWin) return { ok: false, error: 'RDP работает только в Windows' };
+    const w = BrowserWindow.fromWebContents(e.sender);
+    // rect приходит уже в физических пикселях (умножен на devicePixelRatio в окне)
+    const W = Math.max(800, Math.round(rect.width)), H = Math.max(600, Math.round(rect.height));
+    const dir = path.join(app.getPath('temp'), 'apex-rdp'); fs.mkdirSync(dir, { recursive: true });
+    const f = path.join(dir, `${id}.rdp`);
+    const clean = v => String(v || '').replace(/[\r\n]/g, '').trim();
+    const host = `${clean(s.host)}${s.port && s.port !== 3389 ? ':' + s.port : ''}`;
+    fs.writeFileSync(f, [`full address:s:${host}`, `username:s:${clean(s.user)}`, 'screen mode id:i:1', `desktopwidth:i:${W}`, `desktopheight:i:${H}`, 'smart sizing:i:1', 'dynamic resolution:i:1', 'prompt for credentials:i:0', 'authentication level:i:2', 'redirectclipboard:i:1', 'autoreconnection enabled:i:1'].join('\r\n'), 'utf16le');
+    // пароль кладём во временное хранилище Windows на 30 секунд, чтобы mstsc вошёл сам
+    const pw = ctx.dec(s.password);
+    if (pw && s.user) {
+      await new Promise(res => { try { const ck = spawn('cmdkey', [`/generic:TERMSRV/${clean(s.host)}`, `/user:${clean(s.user)}`, `/pass:${pw}`], { windowsHide: true }); ck.on('exit', res); ck.on('error', res); setTimeout(res, 4000); } catch { res(); } });
+      setTimeout(() => { try { spawn('cmdkey', [`/delete:TERMSRV/${clean(s.host)}`], { windowsHide: true }); } catch { } }, 30000);
+    }
+    const proc = spawn('mstsc.exe', [f], { detached: false, stdio: 'ignore' });
+    const rec = { proc, hwnd: null, embedded: false };
+    rdps.set(tabId, rec);
+    proc.on('exit', () => { rdps.delete(tabId); send('rdp:closed', tabId); try { fs.unlinkSync(f); } catch { } });
+    if ((set().rdp || {}).embed === false) return { ok: true, embedded: false };
+    // ждём окно mstsc и встраиваем
+    for (let i = 0; i < 40 && !rec.hwnd && rdps.has(tabId); i++) {
+      await new Promise(r => setTimeout(r, 500));
+      const line = await hcmd(`find ${proc.pid}`, `hwnd ${proc.pid}`);
+      const hw = (line.split(' ')[2] || '0'); if (hw !== '0' && hw !== '') rec.hwnd = hw;
+    }
+    if (!rec.hwnd) return { ok: true, embedded: false };
+    const r2 = await hcmd(`embed ${rec.hwnd} ${ownHwnd(w)}`, 'ok embed');
+    rec.embedded = r2 === 'ok embed';
+    if (rec.embedded) hcmd(`move ${rec.hwnd} ${Math.round(rect.x)} ${Math.round(rect.y)} ${Math.round(rect.width)} ${Math.round(rect.height)}`);
+    return { ok: true, embedded: rec.embedded };
+  });
+  ipcMain.on('rdp:place', (_e, tabId, rect, visible) => {
+    const rec = rdps.get(tabId); if (!rec || !rec.embedded) return;
+    if (visible) { hcmd(`move ${rec.hwnd} ${Math.round(rect.x)} ${Math.round(rect.y)} ${Math.round(rect.width)} ${Math.round(rect.height)}`); hcmd(`show ${rec.hwnd} 5`); }
+    else hcmd(`show ${rec.hwnd} 0`);
+  });
+  ipcMain.on('rdp:close', (_e, tabId) => { const rec = rdps.get(tabId); if (rec) try { rec.proc.kill(); } catch { } });
+  app.on('before-quit', () => { for (const r of rdps.values()) try { r.proc.kill(); } catch { } try { helper && helper.kill(); } catch { } });
+}
+
+module.exports = { init, totp, base32Decode, parseOtp, scrub };

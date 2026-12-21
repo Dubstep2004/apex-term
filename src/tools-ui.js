@@ -49,7 +49,10 @@ const TOOL_GROUPS = () => [
     ['games', 'Сапёр', () => openGame('mines')],
     ['games', '2048', () => openGame('2048')],
     ['games', 'Змейка', () => openGame('snake')],
-    ['games', 'Судоку', () => openGame('sudoku')]
+    ['games', 'Судоку', () => openGame('sudoku')],
+    ['games', 'Тетрис', () => openGame('tetris')],
+    ['games', 'Крестики-нолики', () => openGame('ttt')],
+    ['games', 'Найди пару', () => openGame('memory')]
   ]],
   ...(window.EXTRA_TOOL_GROUPS ? EXTRA_TOOL_GROUPS() : [])
 ];

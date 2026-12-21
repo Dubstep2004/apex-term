@@ -87,7 +87,9 @@ function saveStore(s) {
   fs.writeFileSync(tmp, JSON.stringify(serializeStore(s), null, 2));
   fs.renameSync(tmp, STORE_FILE());
   backupStore();
+  for (const f of saveHooks) try { f(); } catch { }
 }
+const saveHooks = [];
 // автоматическая резервная копия настроек (раз в день, хранится 10 последних)
 function backupStore() {
   try {
@@ -147,12 +149,14 @@ const vaultLocked = () => hasMaster() && !masterKey;
 const isLocked = () => vaultLocked() && lockMode() === 'app';
 
 // В интерфейс уходят сессии без паролей
+// служебные секреты (ключ Windows Hello, пароль синхронизации) окно не видит и не может перезаписать
+const PRIVATE_SETTINGS = ['hello', 'syncPw'];
 function publicStore() {
   if (isLocked()) return { locked: true, hasMaster: true, recovery: !!store.master.recovery };
   return {
     hasMaster: hasMaster(), vaultLocked: vaultLocked(), lockMode: lockMode(), recovery: !!(hasMaster() && store.master.recovery),
     folders: store.folders,
-    settings: store.settings,
+    settings: Object.fromEntries(Object.entries(store.settings).filter(([k]) => !PRIVATE_SETTINGS.includes(k))),
     sessions: store.sessions.map(s => {
       const { password, passphrase, sec, ...rest } = s;
       return { ...rest, hasPassword: !!password };
@@ -233,7 +237,7 @@ function makeTray() {
       { label: 'Открыть APEX Term', click: showWin },
       { type: 'separator' },
       ...((store.tunnels || []).length ? [{ label: 'Туннели', submenu: (store.tunnels || []).map(t => ({ label: `${tunnels.get(t.id)?.status === 'on' ? '● ' : '○ '}${t.name}`, click: () => tunnels.get(t.id)?.status === 'on' ? (stopTunnel(t.id), tunnelUpdate()) : tunnelStartImpl(t.id) })) }, { type: 'separator' }] : []),
-      { label: 'Игры', submenu: [['mines', 'Сапёр'], ['2048', '2048'], ['snake', 'Змейка'], ['sudoku', 'Судоку']].map(([id, label]) => ({ label, click: () => { showWin(); send('game:open', id); } })) },
+      { label: 'Игры', submenu: [['mines', 'Сапёр'], ['2048', '2048'], ['snake', 'Змейка'], ['sudoku', 'Судоку'], ['tetris', 'Тетрис'], ['ttt', 'Крестики-нолики'], ['memory', 'Найди пару']].map(([id, label]) => ({ label, click: () => { showWin(); send('game:open', id); } })) },
       { type: 'separator' },
       { label: 'Заблокировать', enabled: hasMaster(), click: () => lockVault() },
       { label: 'Выход', click: () => { app.isQuitting = true; app.quit(); } }
@@ -256,16 +260,28 @@ ipcMain.on('hotkey:update', registerHotkey);
 const OPEN = new Set(['store:get', 'master:unlock', 'hello:unlock', 'hello:status', 'app:info', 'vault:state', 'recovery:use', 'vault:reset']);
 const _handle = ipcMain.handle.bind(ipcMain);
 // эти действия требуют открытого сейфа (IP, логины, пароли)
-const NEED_VAULT = new Set(['ssh:connect', 'telnet:connect', 'rdp:open', 'vnc:open', 'session:spawn', 'fs:open', 'tunnel:start', 'tunnel:save', 'session:save',
+const NEED_VAULT = new Set(['ssh:connect', 'telnet:connect', 'rdp:open', 'rdp:tab', 'totp:set', 'totp:codes', 'sync:now', 'sync:pull', 'sync:setup', 'vnc:open', 'session:spawn', 'fs:open', 'tunnel:start', 'tunnel:save', 'session:save',
   'import:moba', 'import:json', 'import:putty', 'import:winscp', 'import:securecrt', 'import:sshconfig', 'import:csv', 'export:json', 'export:html', 'export:csv', 'session:exportOne',
   'transfer:export', 'transfer:import', 'vault:list', 'vault:save', 'vault:delete', 'vault:reveal', 'vault:copy', 'vault:sessionSecret', 'knownhost:forget', 'backup:restore']);
 ipcMain.handle = (ch, fn) => _handle(ch, async (...a) => {
+  if (OWNED.has(ch) && typeof a[1] === 'string' && a[0] && a[0].sender) tabOwner.set(a[1], a[0].sender);
   if (!OPEN.has(ch) && isLocked()) throw new Error('Приложение заблокировано');
   if (NEED_VAULT.has(ch) && vaultLocked()) throw new Error('VAULT_LOCKED');
+  if (NEED_VAULT.has(ch) && m15ctx.touchVault) m15ctx.touchVault();
   return fn(...a);
 });
 
-const send = (ch, ...a) => { if (win && !win.isDestroyed()) win.webContents.send(ch, ...a); };
+// вкладки могут жить в отдельных окнах: события вкладки идут в её окно, остальное — во все окна
+const tabOwner = new Map(); // tabId -> webContents
+const extraWins = new Set();
+const allWins = () => [win, ...extraWins].filter(w => w && !w.isDestroyed());
+const send = (ch, ...a) => {
+  const o = typeof a[0] === 'string' && tabOwner.get(a[0]);
+  if (o && !o.isDestroyed()) return o.send(ch, ...a);
+  if (ch === 'ask' || ch === 'popup:show' || ch === 'open:session' || ch === 'win:minimize' || ch === 'game:open') { if (win && !win.isDestroyed()) win.webContents.send(ch, ...a); return; }
+  for (const w of allWins()) w.webContents.send(ch, ...a);
+};
+const OWNED = new Set(['ssh:connect', 'telnet:connect', 'local:spawn', 'session:spawn', 'fs:open']);
 let quitInstaller = null;
 const m14ctx = {
   ipcMain, send, conns, win: () => win, store: () => store, saveStore: s => saveStore(s), publicStore: () => publicStore(),
@@ -313,6 +329,7 @@ ipcMain.handle('session:save', (_e, s) => {
     password: existing ? existing.password : '',
     passphrase: existing ? existing.passphrase : ''
   };
+  if (s.osId) { rec.osId = String(s.osId).replace(/[^\w.-]/g, '').slice(0, 24); rec.osName = String(s.osName || '').slice(0, 80); rec.osAt = String(s.osAt || '').slice(0, 10); }
   if (s.password !== undefined && s.password !== null) rec.password = s.password === '' ? '' : enc(s.password);
   if (s.clearPassword) rec.password = '';
   if (s.passphrase) rec.passphrase = enc(s.passphrase);
@@ -360,7 +377,7 @@ ipcMain.handle('folder:delete', (_e, p) => {
   return publicStore();
 });
 
-ipcMain.handle('settings:save', (_e, st) => { store.settings = { ...store.settings, ...st }; saveStore(store); return publicStore(); });
+ipcMain.handle('settings:save', (_e, st) => { st = { ...(st || {}) }; for (const k of PRIVATE_SETTINGS) delete st[k]; store.settings = { ...store.settings, ...st }; saveStore(store); return publicStore(); });
 
 ipcMain.handle('dialog:key', async () => {
   const r = await dialog.showOpenDialog(win, { title: 'Приватный ключ', properties: ['openFile', 'showHiddenFiles'] });
@@ -418,7 +435,7 @@ ipcMain.handle('import:moba', async () => {
 ipcMain.handle('export:json', async () => {
   const r = await dialog.showSaveDialog(win, { title: 'Сохранить список сессий', defaultPath: 'apex-term-sessions.json' });
   if (r.canceled) return false;
-  const data = { folders: store.folders, sessions: store.sessions.map(({ password, passphrase, ...s }) => s) };
+  const data = { folders: store.folders, sessions: store.sessions.map(({ password, passphrase, sec, hidden, ...s }) => s) };
   fs.writeFileSync(r.filePath, JSON.stringify(data, null, 2));
   return true;
 });
@@ -428,13 +445,15 @@ function fp(key) { return 'SHA256:' + crypto.createHash('sha256').update(key).di
 
 // Запрос подтверждения у пользователя (окно в интерфейсе)
 const asks = new Map();
-function askRenderer(type, payload) {
-  return new Promise(res => { const id = uid(); asks.set(id, res); send('ask', id, type, payload); setTimeout(() => { if (asks.has(id)) { asks.delete(id); res(false); } }, 120000); });
+function askRenderer(type, payload, tabId) {
+  return new Promise(res => { const id = uid(); asks.set(id, res); const o = tabId && tabOwner.get(tabId); if (o && !o.isDestroyed()) o.send('ask', id, type, payload); else send('ask', id, type, payload); setTimeout(() => { if (asks.has(id)) { asks.delete(id); res(false); } }, 120000); });
 }
 ipcMain.on('ask:reply', (_e, id, val) => { const r = asks.get(id); if (r) { asks.delete(id); r(val); } });
 
 // Конфиг ssh2 по сессии (пароль/ключ/известный ключ хоста)
 const hostKeyState = new Map(); // tabId -> known | new | replaced | added
+// когда сохранён ключ — по отпечатку (без адреса сервера, чтобы не раскрывать IP)
+const keySeen = fp => { store.hostKeyTimes = store.hostKeyTimes || {}; if (!store.hostKeyTimes[fp]) store.hostKeyTimes[fp] = Date.now(); };
 // приветствие при подключении — как в MobaXterm
 function welcomeBanner(s, opts, jump, tabId) {
   const W = 74, vis = t => t.replace(/\x1b\[[0-9;]*m/g, '').length;
@@ -457,6 +476,8 @@ function welcomeBanner(s, opts, jump, tabId) {
     `   • Вход           : ${ok} ${dim(s.auth === 'key' ? 'по SSH-ключу' : 'по паролю')}`, '',
     `\x1b[1;37m➤\x1b[0m Справка: \x1b[36mF1\x1b[0m · ссылки: \x1b[36mCtrl+клик\x1b[0m · объяснить команду: \x1b[36mCtrl+Shift+E\x1b[0m`
   ];
+  // узкое окно (телефонный размер, split) — без рамки, чтобы строки не ломались
+  if ((opts.cols || 120) < W + 1) return '\r\n' + rows.filter(r => r !== '').map(r => r.replace(/^ +/, '').replace(/^(\x1b\[[0-9;]*m)? +/, '$1')).join('\r\n') + '\r\n\r\n';
   const top = `${B}┌${'─'.repeat(W - 2)}┐${R}`, bot = `${B}└${'─'.repeat(W - 2)}┘${R}`;
   return '\r\n' + [top, ...rows.map(r => `${B}│${R} ${pad(r)} ${B}│${R}`), bot].join('\r\n') + '\r\n\r\n';
 }
@@ -473,9 +494,9 @@ function sshConfig(s, password, tabId) {
       const id = `${host}:${port}`;
       const known = store.knownHosts[id];
       if (!known) {
-        const accept = () => { store.knownHosts[id] = f; saveStore(store); if (tabId) hostKeyState.set(tabId, 'new'); };
+        const accept = () => { store.knownHosts[id] = f; keySeen(f); saveStore(store); if (tabId) hostKeyState.set(tabId, 'new'); };
         if (ssh.confirmNewHost && tabId) {
-          askRenderer('hostkey', { host, port, fp: f }).then(ok => { if (ok) accept(); else send('ssh:notice', tabId, 'Подключение отменено: ключ сервера не подтверждён'); verify(!!ok); });
+          askRenderer('hostkey', { host, port, fp: f }, tabId).then(ok => { if (ok) accept(); else send('ssh:notice', tabId, 'Подключение отменено: ключ сервера не подтверждён'); verify(!!ok); });
           return;
         }
         accept(); return verify(true);
@@ -484,9 +505,9 @@ function sshConfig(s, password, tabId) {
       if (knownList.includes(f)) { if (tabId) hostKeyState.set(tabId, 'known'); return verify(true); }
       // ключ изменился — спросить, как MobaXterm: принять новый / отменить / сохранить как дополнительный
       if (!tabId) return verify(false);
-      askRenderer('hostkey-changed', { host, port, old: knownList, fp: f }).then(ans => {
-        if (ans === 'replace') { store.knownHosts[id] = f; saveStore(store); hostKeyState.set(tabId, 'replaced'); }
-        else if (ans === 'add') { store.knownHosts[id] = [...knownList, f]; saveStore(store); hostKeyState.set(tabId, 'added'); }
+      askRenderer('hostkey-changed', { host, port, old: knownList, fp: f, times: knownList.map(k => (store.hostKeyTimes || {})[k] || 0) }, tabId).then(ans => {
+        if (ans === 'replace') { store.knownHosts[id] = f; keySeen(f); saveStore(store); hostKeyState.set(tabId, 'replaced'); }
+        else if (ans === 'add') { store.knownHosts[id] = [...knownList, f]; keySeen(f); saveStore(store); hostKeyState.set(tabId, 'added'); }
         else send('ssh:notice', tabId, `Подключение отменено: ключ сервера ${host} изменился и не был принят.`);
         verify(ans === 'replace' || ans === 'add');
       });
@@ -690,7 +711,7 @@ ipcMain.on('ssh:write', (_e, tabId, data) => { if (isLocked()) return;
   _write(tabId, data); });
 function _write(tabId, data) { const c = conns.get(tabId); if (c) c.stream.write(data); }
 ipcMain.on('ssh:resize', (_e, tabId, cols, rows) => { const c = conns.get(tabId); if (c) try { c.stream.setWindow(rows, cols, 0, 0); } catch { } });
-ipcMain.on('ssh:close', (_e, tabId) => { const c = conns.get(tabId); if (c) { stopMonitor(tabId); stopLog(tabId); try { c.client.end(); } catch { } try { c.jump && c.jump.end(); } catch { } conns.delete(tabId); } });
+ipcMain.on('ssh:close', (_e, tabId) => { setTimeout(() => { if (!conns.has(tabId)) tabOwner.delete(tabId); }, 5000); const c = conns.get(tabId); if (c) { stopMonitor(tabId); stopLog(tabId); try { c.client.end(); } catch { } try { c.jump && c.jump.end(); } catch { } conns.delete(tabId); } });
 
 // ---------- вывод терминала и запись в лог ----------
 const logs = new Map(); // tabId -> { stream, raw }
@@ -794,9 +815,15 @@ function startMonitor(tabId) {
 }
 function stopMonitor(tabId) { const c = conns.get(tabId); if (c && c.monitorTimer) { clearInterval(c.monitorTimer); c.monitorTimer = null; } }
 app.on('before-quit', () => { for (const id of [...tunnels.keys()]) stopTunnel(id); });
-ipcMain.on('mon:active', (_e, ids, pauseHidden) => {
-  const minimized = win && (win.isMinimized() || !win.isVisible());
-  for (const [id, c] of conns) c.monPaused = !!pauseHidden && (minimized || !(ids || []).includes(id));
+// у каждого окна свои видимые вкладки: паузу считаем только для вкладок этого окна
+ipcMain.on('mon:active', (e, ids, pauseHidden) => {
+  const w = BrowserWindow.fromWebContents(e.sender);
+  const minimized = w && (w.isMinimized() || !w.isVisible());
+  for (const [id, c] of conns) {
+    const owner = tabOwner.get(id);
+    if (owner && owner !== e.sender) continue;
+    c.monPaused = !!pauseHidden && (minimized || !(ids || []).includes(id));
+  }
 });
 ipcMain.on('mon:restart', () => { for (const [id, c] of conns) if (c.monitorTimer) { stopMonitor(id); startMonitor(id); } });
 ipcMain.on('mon:toggle', (_e, on) => {
@@ -1158,20 +1185,26 @@ ipcMain.handle('transfer:export', async (_e, password) => {
   if (!password || password.length < 6) return { ok: false, error: 'Пароль файла — минимум 6 символов' };
   const r = await dialog.showSaveDialog(win, { title: 'Сохранить файл переноса', defaultPath: `APEX-Term-${new Date().toISOString().slice(0, 10)}.apexterm`, filters: [{ name: 'APEX Term', extensions: ['apexterm'] }] });
   if (r.canceled) return { ok: false, canceled: true };
-  const data = {
-    app: 'APEX Term', version: app.getVersion(), folders: store.folders, tunnels: store.tunnels || [], knownHosts: store.knownHosts,
-    settings: store.settings,
-    vault: (store.vault || []).map(v => ({ ...v, secret: dec(v.secret) })),
-    sessions: store.sessions.map(x => {
-      let key = ''; try { if (x.auth === 'key' && x.keyPath && fs.existsSync(x.keyPath)) key = fs.readFileSync(x.keyPath, 'utf8'); } catch { }
-      return { ...x, password: dec(x.password), passphrase: dec(x.passphrase), keyData: key };
-    })
-  };
+  const data = buildTransfer();
   const salt = crypto.randomBytes(16).toString('base64');
   const body = aesEnc(kdf(password, salt), JSON.stringify(data));
   fs.writeFileSync(r.filePath, JSON.stringify({ format: 'apexterm-transfer', v: 1, salt, data: body }));
   return { ok: true, path: r.filePath, count: data.sessions.length };
 });
+// данные для переноса / синхронизации (пароли — открытым текстом, файл потом шифруется своим паролем)
+function buildTransfer() {
+  const { hello, syncPw, deviceId, syncSeen, ...settings } = store.settings;
+  return {
+    app: 'APEX Term', version: app.getVersion(), folders: store.folders, tunnels: store.tunnels || [], knownHosts: store.knownHosts,
+    settings,
+    vault: (store.vault || []).map(v => ({ ...v, secret: dec(v.secret) })),
+    sessions: store.sessions.map(x => {
+      let key = ''; try { if (x.auth === 'key' && x.keyPath && fs.existsSync(x.keyPath)) key = fs.readFileSync(x.keyPath, 'utf8'); } catch { }
+      const { sec, hidden, ...y } = x;
+      return { ...y, password: dec(x.password), passphrase: dec(x.passphrase), keyData: key };
+    })
+  };
+}
 ipcMain.handle('transfer:import', async (_e, password, mode) => {
   const r = await dialog.showOpenDialog(win, { title: 'Открыть файл переноса', filters: [{ name: 'APEX Term', extensions: ['apexterm'] }], properties: ['openFile'] });
   if (r.canceled) return { ok: false, canceled: true };
@@ -1181,25 +1214,31 @@ ipcMain.handle('transfer:import', async (_e, password, mode) => {
     if (f.format !== 'apexterm-transfer') throw new Error();
     data = JSON.parse(aesDec(kdf(password || '', f.salt), f.data));
   } catch { await sleep(800); return { ok: false, error: 'Неверный пароль или повреждённый файл' }; }
+  const added = applyTransfer(data, mode);
+  return { ok: true, added, store: publicStore() };
+});
+// mode: merge — добавить новое; replace — заменить всё; sync — как replace, но свои настройки остаются
+function applyTransfer(data, mode) {
   const keyDir = path.join(app.getPath('userData'), 'keys'); fs.mkdirSync(keyDir, { recursive: true });
-  if (mode === 'replace') { store.sessions = []; store.folders = []; store.tunnels = []; }
+  const full = mode === 'replace' || mode === 'sync';
+  if (full) { store.sessions = []; store.folders = []; store.tunnels = []; }
   let added = 0;
   for (const x of data.sessions || []) {
     if (store.sessions.some(y => y.id === x.id)) continue;
-    const { keyData, ...rest } = x;
+    const { keyData, sec, hidden, ...rest } = x; // sec/hidden из файлов 1.4.4–1.4.5 — чужой ключ, выбрасываем
     if (keyData) { const kf = path.join(keyDir, `${x.id}_imported`); fs.writeFileSync(kf, keyData, { mode: 0o600 }); rest.keyPath = kf; }
     rest.password = enc(x.password || ''); rest.passphrase = enc(x.passphrase || '');
     store.sessions.push(rest); added++;
   }
   for (const f of data.folders || []) addFolderPath(f);
   for (const t of data.tunnels || []) if (!(store.tunnels || []).some(y => y.id === t.id)) (store.tunnels = store.tunnels || []).push(t);
-  if (mode === 'replace') store.vault = [];
+  if (full) store.vault = [];
   for (const v of data.vault || []) if (!(store.vault || []).some(y => y.id === v.id)) (store.vault = store.vault || []).push({ ...v, secret: v.secret ? enc(v.secret) : '' });
   store.knownHosts = { ...(data.knownHosts || {}), ...store.knownHosts };
-  if (mode === 'replace' && data.settings) { const { lastSeenVersion, foldersMigrated, hello } = store.settings; store.settings = { ...data.settings, lastSeenVersion, foldersMigrated, hello }; }
+  if (mode === 'replace' && data.settings) { const { lastSeenVersion, foldersMigrated, hello, syncPw, deviceId, syncSeen, sync } = store.settings; store.settings = { ...data.settings, lastSeenVersion, foldersMigrated, hello, syncPw, deviceId, syncSeen, sync }; }
   saveStore(store);
-  return { ok: true, added, store: publicStore() };
-});
+  return added;
+}
 
 // ---------- Windows Hello (PIN, отпечаток, лицо) ----------
 // Текст окна передаётся кодами символов: PowerShell читает stdin в кодировке OEM (866),
@@ -1215,6 +1254,19 @@ function Await($op, $t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @(
 [Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime] | Out-Null
 $a = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::CheckAvailabilityAsync()) ([Windows.Security.Credentials.UI.UserConsentVerifierAvailability])
 if ($a -ne 'Available') { Write-Output "NA:$a"; exit }
+# окно Windows Hello иногда открывается позади APEX Term — поднимаем его наверх
+try {
+Add-Type @'
+using System; using System.Runtime.InteropServices; using System.Threading;
+public static class HelloFront {
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr h);
+  public static void Start() { new Thread(() => { for (int i = 0; i < 60; i++) { var h = FindWindow("Credential Dialog Xaml Host", null); if (h != IntPtr.Zero) { BringWindowToTop(h); SetForegroundWindow(h); return; } Thread.Sleep(100); } }) { IsBackground = true }.Start(); }
+}
+'@
+[HelloFront]::Start()
+} catch {}
 $r = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync((-join [char[]](${Array.from(String(message), c => c.charCodeAt(0)).join(',')})))) ([Windows.Security.Credentials.UI.UserConsentVerificationResult])
 Write-Output "R:$r"`;
     const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], { windowsHide: true });
@@ -1340,7 +1392,7 @@ ipcMain.handle('app:paths', () => ({ userData: app.getPath('userData'), logs: pa
 
 // ---------- меню сессий как в MobaXterm ----------
 function sessionFromFileObj(x) {
-  const { password, passphrase, keyData, id, ...rest } = x;
+  const { password, passphrase, keyData, id, sec, hidden, ...rest } = x;
   return { auth: 'password', keyPath: '', password: '', passphrase: '', color: '', note: '', ...rest, id: uid(), port: parseInt(rest.port, 10) || 22, user: rest.user || 'root', type: rest.type || 'ssh' };
 }
 ipcMain.handle('import:json', async () => {
@@ -1384,7 +1436,7 @@ ipcMain.handle('session:exportOne', async (_e, id) => {
   const s = store.sessions.find(x => x.id === id); if (!s) return false;
   const r = await dialog.showSaveDialog(win, { title: 'Сохранить сессию в файл', defaultPath: `${(s.name || s.host).replace(/[\\/:*?"<>|]/g, '_')}.json` });
   if (r.canceled) return false;
-  const { password, passphrase, ...rest } = s;
+  const { password, passphrase, sec, hidden, ...rest } = s;
   fs.writeFileSync(r.filePath, JSON.stringify({ sessions: [rest] }, null, 2));
   return true;
 });
@@ -1420,3 +1472,12 @@ app.on('second-instance', (_e, argv) => { const id = sessionArg(argv); if (id) s
 ipcMain.handle('open:pending', () => { const id = pendingSession; pendingSession = null; return id; });
 
 M14.init(m14ctx);
+const m15ctx = {
+  ipcMain, send, store: () => store, saveStore: s => saveStore(s), win: () => win, tray: () => tray, extraWins, tabOwner, conns,
+  closeConn: id => { const c = conns.get(id); if (c) { stopMonitor(id); stopLog(id); try { c.client.end(); } catch { } try { c.kill && c.kill(); } catch { } try { c.jump && c.jump.end(); } catch { } conns.delete(id); } },
+  hasMaster: () => hasMaster(), vaultLocked: () => vaultLocked(), lockVault: () => lockVault(),
+  enc: t => enc(t), dec: v => dec(v), kdf: (p, s) => kdf(p, s), aesEnc: (k, t) => aesEnc(k, t), aesDec: (k, t) => aesDec(k, t),
+  buildTransfer: () => buildTransfer(), applyTransfer: (d, m) => applyTransfer(d, m), publicStore: () => publicStore(), saveHooks,
+  readLog: async () => M14.readLog(), backupNow: t => M14.backupNow('-' + t)
+};
+require('./main15').init(m15ctx);

@@ -358,7 +358,7 @@
   <div class="dlg">
     <div class="dlgtitle">Мастер-пароль <button class="x" data-close>✕</button></div>
     <div class="dlgbody">
-      <p class="hint small" style="text-align:left;padding:0 0 8px">Защищает вход в программу и все сохранённые пароли от серверов. Без него пароли нельзя расшифровать даже скопировав файлы. <b>Забудете — восстановить нельзя</b>, придётся ввести пароли серверов заново.</p>
+      <p class="hint small" style="text-align:left;padding:0 0 8px">Защищает IP-адреса, логины и пароли серверов. Без него данные нельзя расшифровать, даже скопировав файлы. <b>После сохранения программа покажет ключ восстановления</b> — запишите его на случай, если забудете пароль.</p>
       <label id="mOldL">Текущий мастер-пароль<input id="mOld" type="password"></label>
       <div id="mNewBox">
         <label>Новый мастер-пароль<input id="mNew" type="password"></label>
@@ -405,6 +405,8 @@
 <script src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
 <script src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
 <script src="../node_modules/@xterm/addon-search/lib/addon-search.js"></script>
+<script src="../node_modules/@xterm/addon-webgl/lib/addon-webgl.js"></script>
+<script src="lib15.js"></script>
 <script src="../node_modules/codemirror/lib/codemirror.js"></script>
 <script src="../node_modules/codemirror/mode/shell/shell.js"></script>
 <script src="../node_modules/codemirror/mode/nginx/nginx.js"></script>
@@ -431,5 +433,8 @@
 <script src="tools-ui.js"></script>
 <script src="f14-server.js"></script>
 <script src="f14-core.js"></script>
+<script src="f15-term.js"></script>
+<script src="f15-ui.js"></script>
+<script src="f15-fun.js"></script>
 </body>
 </html>
