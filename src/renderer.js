@@ -252,6 +252,8 @@ function openSessionDialog(s = null, folder = '') {
   const j = $('#fJump'); j.innerHTML = ''; j.append(h('option', { value: '' }, '— напрямую —'));
   S.sessions.filter(x => (x.type === 'ssh' || !x.type) && (!s || x.id !== s.id)).forEach(x => j.append(h('option', { value: x.id }, `${x.name} (${x.host})`)));
   j.value = s ? s.jumpId || '' : '';
+  $('#fProxyType').value = (s && s.proxyType) || ''; $('#fProxyHost').value = (s && s.proxyHost) || ''; $('#fProxyPort').value = (s && s.proxyPort) || '';
+  $('#fProxyUser').value = (s && s.proxyUser) || ''; $('#fProxyPass').value = ''; $('#fProxyPass').placeholder = s && s.hasProxyPass ? 'сохранён — введите, чтобы заменить' : 'если нужен';
   $('#rowSaved').hidden = !(s && s.hasPassword);
   sessIconDraft = (s && s.icon) || ''; $('#fLockTitle').checked = !!(s && s.lockTitle); $('#fReconMsg').checked = !(s && s.reconnectMsg === false);
   $('#fTabColorOn').checked = !!(s && s.tabColor); $('#fTabColor').value = (s && s.tabColor) || '#2e7d32';
@@ -349,6 +351,7 @@ $('#sessOk').onclick = async () => {
     auth: $('#fAuth').value, keyPath: $('#fKey').value, name: $('#fName').value.trim(), folder: $('#fFolder').value.trim().replace(/^\/+|\/+$/g, ''),
     color: $('#fColor').value, note: $('#fNote').value.trim(), startCmd: $('#fStart').value, keepalive: $('#fKeep').checked,
     compress: $('#fCompress').checked, jumpId: $('#fJump').value, fontSize: +$('#fFont').value || 0, theme: $('#fTheme').value,
+    proxyType: $('#fProxyType').value, proxyHost: $('#fProxyHost').value, proxyPort: $('#fProxyPort').value, proxyUser: $('#fProxyUser').value, proxyPass: $('#fProxyPass').value,
     icon: sessIconDraft, tabColor: $('#fTabColorOn').checked ? $('#fTabColor').value : '', lockTitle: $('#fLockTitle').checked, reconnectMsg: $('#fReconMsg').checked
   };
   if (editType === 'ftp') data.ftpSecure = x('xFtps');
@@ -1344,6 +1347,6 @@ if ($('#homeFind')) {
 // если строка мониторинга не помещается — прячем график CPU и сжимаем отступы
 (() => { const st = $('#status'); if (!st || !window.ResizeObserver) return;
   // автомасштаб строки: на широком окне блоки и шрифт крупнее, на узком — мельче (Настройки → Панель)
-  const scale = () => { const w = st.clientWidth || innerWidth; const k = typeof S !== 'undefined' && S && S.settings && S.settings.monAutoScale === false ? 1 : (w >= 1700 ? 1.15 : w >= 1350 ? 1.05 : w >= 1100 ? 1 : w >= 950 ? .93 : .86); st.style.setProperty('--sts', k); };
+  const scale = () => { const w = st.clientWidth || innerWidth; const k = typeof S !== 'undefined' && S && S.settings && S.settings.monAutoScale === false ? 1 : (w >= 1700 ? 1.15 : w >= 1350 ? 1.07 : w >= 1100 ? 1 : w >= 950 ? .9 : .82); st.style.setProperty('--sts', k); };
   const fit = () => { scale(); st.classList.remove('tight'); st.classList.add('nat'); const over = st.scrollWidth > st.clientWidth + 1; st.classList.remove('nat'); st.classList.toggle('tight', over); };
   new ResizeObserver(() => requestAnimationFrame(fit)).observe(st); setInterval(fit, 5000); })();

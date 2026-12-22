@@ -116,7 +116,7 @@ function rememberKey() {
   if (!masterKey || !hasMaster() || vaultAskOnConnect()) return;
   try { if (!safeStorage.isEncryptionAvailable()) return; store.settings.autoVault = safeStorage.encryptString(masterKey.toString('base64')).toString('base64'); saveStore(store); } catch { }
 }
-const VAULT_GATED = new Set(['vault:gate', 'vault:reveal', 'vault:copy', 'vault:sessionSecret', 'vault:save', 'vault:delete']);
+const VAULT_GATED = new Set(['notes:get', 'notes:set', 'vault:gate', 'vault:reveal', 'vault:copy', 'vault:sessionSecret', 'vault:save', 'vault:delete']);
 let masterKey = null;           // ключ в памяти только после разблокировки
 let failCount = 0;
 const hasMaster = () => !!(store && store.master && store.master.salt);
@@ -167,8 +167,8 @@ function publicStore() {
     folders: store.folders,
     settings: Object.fromEntries(Object.entries(store.settings).filter(([k]) => !PRIVATE_SETTINGS.includes(k))),
     sessions: store.sessions.map(s => {
-      const { password, passphrase, sec, ...rest } = s;
-      return { ...rest, hasPassword: !!password };
+      const { password, passphrase, sec, snote, proxyPass, ...rest } = s;
+      return { ...rest, hasPassword: !!password, hasNote: !!snote, hasProxyPass: !!proxyPass };
     })
   };
 }
@@ -295,7 +295,7 @@ ipcMain.on('hotkey:update', registerHotkey);
 const OPEN = new Set(['store:get', 'master:unlock', 'hello:unlock', 'hello:status', 'app:info', 'vault:state', 'recovery:use', 'vault:reset']);
 const _handle = ipcMain.handle.bind(ipcMain);
 // эти действия требуют открытого сейфа (IP, логины, пароли)
-const NEED_VAULT = new Set(['ssh:connect', 'telnet:connect', 'rdp:open', 'rdp:tab', 'net:pingSeries', 'net:trace', 'net:checkhost', 'totp:set', 'totp:codes', 'sync:now', 'sync:pull', 'sync:setup', 'vnc:open', 'session:spawn', 'fs:open', 'tunnel:start', 'tunnel:save', 'session:save',
+const NEED_VAULT = new Set(['notes:get', 'notes:set', 'ssh:connect', 'telnet:connect', 'rdp:open', 'rdp:tab', 'net:pingSeries', 'net:trace', 'net:checkhost', 'totp:set', 'totp:codes', 'sync:now', 'sync:pull', 'sync:setup', 'vnc:open', 'session:spawn', 'fs:open', 'tunnel:start', 'tunnel:save', 'session:save',
   'import:moba', 'import:json', 'import:putty', 'import:winscp', 'import:securecrt', 'import:sshconfig', 'import:csv', 'export:json', 'export:html', 'export:csv', 'session:exportOne',
   'transfer:export', 'transfer:import', 'vault:list', 'vault:save', 'vault:delete', 'vault:reveal', 'vault:copy', 'vault:sessionSecret', 'knownhost:forget', 'backup:restore']);
 ipcMain.handle = (ch, fn) => _handle(ch, async (...a) => {
@@ -363,8 +363,14 @@ ipcMain.handle('session:save', (_e, s) => {
     baud: parseInt(s.baud, 10) || 0, dataBits: parseInt(s.dataBits, 10) || 0, parity: ['none', 'even', 'odd', 'mark', 'space'].includes(s.parity) ? s.parity : 'none', stopBits: [1, 1.5, 2].includes(+s.stopBits) ? +s.stopBits : 1, flow: ['none', 'rtscts', 'xonxoff'].includes(s.flow) ? s.flow : 'none',
     ftpSecure: ['none', 'explicit', 'implicit'].includes(s.ftpSecure) ? s.ftpSecure : 'none', region: s.region || '', bucket: s.bucket || '',
     password: existing ? existing.password : '',
-    passphrase: existing ? existing.passphrase : ''
+    passphrase: existing ? existing.passphrase : '',
+    // 1.5.26: прокси (SOCKS5 / HTTP), если сервер не открывается напрямую
+    proxyType: ['socks5', 'http'].includes(s.proxyType) ? s.proxyType : '',
+    proxyHost: String(s.proxyHost || '').trim().slice(0, 255), proxyPort: parseInt(s.proxyPort, 10) || 0, proxyUser: String(s.proxyUser || '').slice(0, 255),
+    proxyPass: existing ? existing.proxyPass || '' : ''
   };
+  if (s.proxyPass) rec.proxyPass = enc(String(s.proxyPass));
+  if (!rec.proxyType) rec.proxyPass = '';
   if (s.password !== undefined && s.password !== null) rec.password = s.password === '' ? '' : enc(s.password);
   if (s.clearPassword) rec.password = '';
   if (s.passphrase) rec.passphrase = enc(s.passphrase);
@@ -374,6 +380,25 @@ ipcMain.handle('session:save', (_e, s) => {
   return publicStore();
 });
 
+// 1.5.26: закладки папок на сервере и заметки к серверу (заметки шифруются паролем сейфа)
+ipcMain.handle('bookmarks:set', (_e, id, list) => {
+  const s = store.sessions.find(x => x.id === id); if (!s) return { ok: false };
+  s.bookmarks = [...new Set((Array.isArray(list) ? list : []).map(p => String(p).slice(0, 500)).filter(p => p.startsWith('/') || /^[A-Za-z]:[\\/]/.test(p)))].slice(0, 40);
+  saveStore(store); return { ok: true, bookmarks: s.bookmarks };
+});
+ipcMain.handle('notes:get', (_e, id) => { const s = store.sessions.find(x => x.id === id); if (!s) return { ok: false }; try { return { ok: true, note: s.snote ? JSON.parse(dec(s.snote) || '{}') : {} }; } catch { return { ok: true, note: {} }; } });
+ipcMain.handle('notes:set', (_e, id, note) => {
+  const s = store.sessions.find(x => x.id === id); if (!s) return { ok: false, error: 'Сессия не найдена' };
+  const clean = {}; for (const k of ['panel', 'login', 'pass', 'paid', 'what', 'text']) clean[k] = String((note || {})[k] || '').slice(0, 8000);
+  s.snote = Object.values(clean).some(Boolean) ? enc(JSON.stringify(clean)) : '';
+  saveStore(store); return { ok: true, store: publicStore() };
+});
+// напоминание об оплате: только даты (без паролей) — чтобы показать предупреждение
+ipcMain.handle('notes:due', () => {
+  const out = [];
+  for (const s of store.sessions) { if (!s.snote) continue; try { const n = JSON.parse(dec(s.snote) || '{}'); if (n.paid) out.push({ id: s.id, name: s.name, paid: n.paid }); } catch { } }
+  return out;
+});
 ipcMain.handle('session:delete', (_e, id) => {
   store.sessions = store.sessions.filter(s => s.id !== id);
   saveStore(store);
@@ -594,6 +619,12 @@ ipcMain.handle('ssh:connect', async (_e, tabId, opts) => {
   if (!cfg) return { ok: false, needPassword: true };
   let jump = null;
   try { jump = await viaJump(s, cfg, tabId); } catch (e) { return { ok: false, error: 'Промежуточный сервер: ' + M14.friendlyErr(e) }; }
+  if (!jump && s.proxyType && s.proxyHost) {
+    try {
+      if (tabId) send('ssh:data', tabId, `\x1b[36mЧерез прокси ${s.proxyType === 'http' ? 'HTTP' : 'SOCKS5'}…\x1b[0m\r\n`);
+      cfg.sock = await require('./main17').proxySocket({ type: s.proxyType, host: s.proxyHost, port: s.proxyPort, user: s.proxyUser, pass: dec(s.proxyPass) }, cfg.host, cfg.port);
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
 
   return new Promise((resolve) => {
     const client = new Client();
@@ -1252,7 +1283,7 @@ function buildTransfer() {
     sessions: store.sessions.map(x => {
       let key = ''; try { if (x.auth === 'key' && x.keyPath && fs.existsSync(x.keyPath)) key = fs.readFileSync(x.keyPath, 'utf8'); } catch { }
       const { sec, hidden, ...y } = x;
-      return { ...y, password: dec(x.password), passphrase: dec(x.passphrase), keyData: key };
+      return { ...y, password: dec(x.password), passphrase: dec(x.passphrase), snote: dec(x.snote), proxyPass: dec(x.proxyPass), keyData: key };
     })
   };
 }
@@ -1278,7 +1309,7 @@ function applyTransfer(data, mode) {
     if (store.sessions.some(y => y.id === x.id)) continue;
     const { keyData, sec, hidden, ...rest } = x; // sec/hidden из файлов 1.4.4–1.4.5 — чужой ключ, выбрасываем
     if (keyData) { const kf = path.join(keyDir, `${x.id}_imported`); fs.writeFileSync(kf, keyData, { mode: 0o600 }); rest.keyPath = kf; }
-    rest.password = enc(x.password || ''); rest.passphrase = enc(x.passphrase || '');
+    rest.password = enc(x.password || ''); rest.passphrase = enc(x.passphrase || ''); rest.snote = enc(x.snote || ''); rest.proxyPass = enc(x.proxyPass || '');
     store.sessions.push(rest); added++;
   }
   for (const f of data.folders || []) addFolderPath(f);

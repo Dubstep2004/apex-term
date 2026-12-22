@@ -202,6 +202,18 @@
         </div>
         <div class="subpane" id="sub-net" hidden>
           <label class="full">Подключаться через промежуточный сервер (jump host)<select id="fJump"><option value="">— напрямую —</option></select></label>
+          <fieldset class="sgroup proxybox"><legend>Прокси (если сервер не открывается напрямую)</legend>
+            <div class="row">
+              <label>Тип<select id="fProxyType"><option value="">— без прокси —</option><option value="socks5">SOCKS5</option><option value="http">HTTP (CONNECT)</option></select></label>
+              <label>Адрес прокси<input id="fProxyHost" placeholder="например 127.0.0.1" spellcheck="false"></label>
+              <label style="max-width:110px">Порт<input id="fProxyPort" type="number" min="1" max="65535" placeholder="1080"></label>
+            </div>
+            <div class="row">
+              <label>Логин прокси<input id="fProxyUser" placeholder="если нужен" spellcheck="false" autocomplete="off"></label>
+              <label>Пароль прокси<input id="fProxyPass" type="password" placeholder="если нужен" autocomplete="new-password"></label>
+            </div>
+            <p class="hint small" style="text-align:left">Например, локальный SOCKS5 от VPN-клиента (127.0.0.1:1080 или 10808). Пароль прокси хранится зашифрованным. Если выбран промежуточный сервер, прокси не используется.</p>
+          </fieldset>
           <p class="hint small" style="text-align:left">Удобно, если нода закрыта файрволом и пускает только с другого сервера. У промежуточного сервера должен быть сохранён пароль или ключ.</p>
         </div>
         <div class="subpane" id="sub-book" hidden>
@@ -439,5 +451,6 @@
 <script src="f15-vps.js"></script>
 <script src="f15-fun.js"></script>
 <script src="f16-upd.js"></script>
+<script src="f17.js"></script>
 </body>
 </html>

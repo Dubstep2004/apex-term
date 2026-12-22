@@ -782,7 +782,26 @@ canvas.livehome{position:absolute;inset:0;width:100%;height:100%;pointer-events:
 #status.nat .st{flex-shrink:0}
 
 /* автомасштаб строки мониторинга (--sts задаётся по ширине окна) */
-#status .st{height:calc(20px * var(--sts,1));font-size:calc(12px * var(--sts,1));line-height:calc(18px * var(--sts,1))}
-#status .st .ico.xs{width:calc(13px * var(--sts,1));height:calc(13px * var(--sts,1))}
-#status .arrow{font-size:calc(12px * var(--sts,1))}
-#cpuGraph{height:calc(14px * var(--sts,1));width:calc(80px * var(--sts,1))}
+#status .st{height:calc(24px * var(--sts,1));font-size:calc(13.5px * var(--sts,1));line-height:calc(22px * var(--sts,1));padding:0 calc(8px * var(--sts,1))}
+#status .st .ico.xs{width:calc(15px * var(--sts,1));height:calc(15px * var(--sts,1))}
+#status .arrow{font-size:calc(14px * var(--sts,1))}
+#cpuGraph{height:calc(17px * var(--sts,1));width:calc(96px * var(--sts,1))}
+/* 1.5.26: закладки, заметки к серверу, прокси */
+.sftpbar .bmbtn{font-size:15px;color:#ffd166;line-height:1}
+.notesbody{display:flex;flex-direction:column;gap:8px;min-width:520px}
+.notesrow{display:flex;align-items:center;gap:10px}
+.notesrow>span:first-child{width:96px;flex:none;color:var(--dim)}
+.notesrow .pickrow{flex:1;display:flex;gap:6px}
+.notesrow .pickrow input{flex:1}
+.notesrow.col{flex-direction:column;align-items:stretch}
+.notesrow.col textarea{width:100%;resize:vertical}
+.proxybox{margin-top:12px}
+#toast{white-space:pre-line}
+/* как в MobaXterm: блоки строки мониторинга растягиваются на всю ширину, крупнее и с отступами */
+#status{gap:3px;padding:2px 3px}
+#status .st{flex:1 1 auto;justify-content:flex-start;gap:calc(7px * var(--sts,1));height:calc(26px * var(--sts,1));font-size:calc(14px * var(--sts,1));line-height:calc(24px * var(--sts,1));padding:0 calc(10px * var(--sts,1))}
+#status #stHost{flex-grow:1.6}
+#status .st .ico.xs{width:calc(16px * var(--sts,1));height:calc(16px * var(--sts,1))}
+#status .arrow{font-size:calc(16px * var(--sts,1))}
+#cpuGraph{height:calc(18px * var(--sts,1));width:calc(100px * var(--sts,1));margin-left:auto}
+#status.tight .st{flex-grow:0}
