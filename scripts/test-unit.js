@@ -88,7 +88,7 @@ console.log('Окно программы');
     assert(!miss.length, 'не объявлены: ' + miss.join(', '));
   });
   test('index.html: все скрипты есть на диске', () => { const h = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8'); for (const m of h.matchAll(/<script src="([^"]+)"/g)) assert(fs.existsSync(path.join(root, 'src', m[1])), m[1]); });
-  for (const f of [...files, path.join(root, 'src/lib15.js'), path.join(root, 'main.js'), path.join(root, 'main14.js'), path.join(root, 'main15.js'), path.join(root, 'main16.js'), path.join(root, 'preload.js')])
+  for (const f of [...files, path.join(root, 'src/lib15.js'), path.join(root, 'main.js'), path.join(root, 'main14.js'), path.join(root, 'main15.js'), path.join(root, 'main16.js'), path.join(root, 'main18.js'), path.join(root, 'preload.js')])
     test('синтаксис: ' + path.basename(f), () => { new (require('vm').Script)(fs.readFileSync(f, 'utf8'), { filename: f }); });
 }
 

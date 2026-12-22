@@ -1327,7 +1327,7 @@ function applyTransfer(data, mode) {
 // и русские буквы превращались в «кракозябры».
 function helloVerify(message) {
   return new Promise(res => {
-    if (process.platform !== 'win32') return res({ ok: false, error: 'Windows Hello есть только в Windows' });
+    if (process.platform !== 'win32') return res({ ok: false, na: true, error: 'Windows Hello есть только в Windows' });
     const ps = `
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -1360,7 +1360,7 @@ Write-Output "R:$r"`;
     p.on('close', () => {
       const m = out.match(/(NA|R):(\w+)/);
       if (!m) { const why = (err || out).replace(/\s+/g, ' ').replace(/#<\s*CLIXML|<[^>]+>/g, '').trim().slice(0, 160); try { M14.logError && M14.logError('hello', why); } catch { } return res({ ok: false, error: 'Windows Hello не ответил' + (why ? ' (' + why + ')' : '') }); }
-      if (m[1] === 'NA') return res({ ok: false, error: m[2] === 'NotConfiguredForUser' ? 'Windows Hello не настроен: Параметры → Учётные записи → Варианты входа' : 'Windows Hello недоступен на этом ПК (' + m[2] + ')' });
+      if (m[1] === 'NA') return res({ ok: false, na: true, error: m[2] === 'NotConfiguredForUser' ? 'Windows Hello не настроен: Параметры → Учётные записи → Варианты входа' : 'Windows Hello недоступен на этом ПК (' + m[2] + ')' });
       res(m[2] === 'Verified' ? { ok: true } : { ok: false, error: m[2] === 'Canceled' ? 'Отменено' : 'Проверка не пройдена (' + m[2] + ')' });
     });
   });
@@ -1631,4 +1631,5 @@ require('./main15').init(m15ctx);
 const m16ctx = { ...m15ctx, showWin: () => showWin(),
   setTrayUpdate: v => { trayUpd = v; try { if (tray) { tray.setToolTip(v ? `APEX Term — вышла версия ${v}` : 'APEX Term'); trayRebuild && trayRebuild(); } } catch { } } };
 require('./main16').init(m16ctx);
+require('./main18').init({ ...m15ctx, helloVerify: m => helloVerify(m), vaultOk: () => Date.now() < vaultOkUntil });
 m14ctx.onUpdRun = (...a) => { try { m16ctx.onUpdRun && m16ctx.onUpdRun(...a); } catch { } };

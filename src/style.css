@@ -855,3 +855,31 @@ html.photo.light #photoBg::after{background:rgba(255,255,255,calc(var(--dim,.35)
 .bgprevname{font-weight:600;font-size:14px}
 #dlgSettings.bglook{opacity:0!important;pointer-events:none;transition:opacity .2s}
 .bglooktip{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:400;padding:9px 16px;border-radius:20px;background:rgba(10,14,22,.82);color:#fff;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,.4)}
+
+/* 1.5.31: оригиналы 4K, хранилище фонов */
+.bg4k{position:absolute;right:4px;top:4px;padding:1px 5px;border-radius:4px;background:rgba(0,0,0,.65);color:#5fd38d;font-size:10px;font-weight:600;line-height:14px}
+.bgstatus{color:var(--dim)}.bgstatus.ok{color:#5fd38d}
+.bgbtns{display:flex;gap:8px;flex-wrap:wrap}
+.bgallprog{display:flex;flex-direction:column;gap:4px}.bgallprog:empty{display:none}.bgallprog .btn{align-self:flex-start}
+.bgsdlg{width:800px;max-width:94vw}
+
+.bgsbody{padding:14px 16px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+.bgslock{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:8px;background:color-mix(in srgb,#2e7d32 22%,transparent);border:1px solid color-mix(in srgb,#5fd38d 45%,transparent)}
+.bgslock b{color:#5fd38d}.bgslock .small{color:var(--dim)}.bgslock-i{font-size:22px}
+.bgssum{display:flex;align-items:center;gap:12px}.bgssum-t{font-weight:600;font-size:15px}
+.grow{flex:1;min-width:0}
+.bgsbar{height:8px;border-radius:4px;background:var(--bg3);overflow:hidden;display:flex}
+.bgsbar i{display:block;height:100%;background:var(--acc)}.bgsbar i.own{background:#f0a04b}
+.bgsbar.one{width:100%}.bgsbar.one i{width:0;transition:width .3s}
+.bgschips{margin:0}
+.bgslist{max-height:min(420px,48vh);overflow:auto;border:1px solid var(--line);border-radius:6px}
+.bgsrow{display:flex;align-items:center;gap:10px;padding:7px 10px;border-bottom:1px solid var(--line)}
+.bgsrow.cur{background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.bgsthumb{width:96px;height:54px;border-radius:5px;flex:none;background:var(--bg2) center/cover no-repeat}
+.bgsinfo b{font-weight:600}.bgsnow{font-size:11px;color:#5fd38d}
+.bgssize{width:66px;text-align:right;font-size:13px}
+.bgsdel{color:#ff6b6b!important}
+.bgsempty{padding:24px;text-align:center;color:var(--dim);border:1px dashed var(--line);border-radius:6px}
+.bgsfoot{display:flex;gap:8px;align-items:center}
+.bgsask{width:430px;padding:16px}.bgsask-h{font-weight:600;font-size:15px;margin-bottom:8px}.bgsask-t{font-size:13px;color:var(--dim);margin-bottom:14px}
+.bgsdanger{background:#c62828!important;color:#fff!important;border-color:#c62828!important}

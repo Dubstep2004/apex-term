@@ -12,10 +12,17 @@ const askConfirm = () => confWait || (confWait = new Promise(res => {
   window.addEventListener('apex-vault-confirmed', h);
   window.dispatchEvent(new CustomEvent('apex-vault-confirm'));
 }));
+let bgWait = null;
+const askBg = () => bgWait || (bgWait = new Promise(res => {
+  const h = e => { window.removeEventListener('apex-bg-confirmed', h); bgWait = null; res(!!(e && e.detail)); };
+  window.addEventListener('apex-bg-confirmed', h);
+  window.dispatchEvent(new CustomEvent('apex-bg-confirm'));
+}));
 const inv = (ch) => async (...a) => {
   try { return await ipcRenderer.invoke(ch, ...a); }
   catch (e) {
     if (/VAULT_CONFIRM/.test(String(e && e.message))) { if (await askConfirm()) return ipcRenderer.invoke(ch, ...a); throw new Error('Пароль не подтверждён'); }
+    if (/BG_CONFIRM/.test(String(e && e.message))) { if (await askBg()) return ipcRenderer.invoke(ch, ...a); return { ok: false, canceled: true, error: 'Не подтверждено' }; }
     if (/VAULT_LOCKED/.test(String(e && e.message))) { if (await askVault()) return ipcRenderer.invoke(ch, ...a); throw new Error('Сейф закрыт — действие отменено'); }
     throw e;
   }
@@ -54,6 +61,10 @@ contextBridge.exposeInMainWorld('api', {
   renameFolder: inv('folder:rename'),
   deleteFolder: inv('folder:delete'),
   saveSettings: inv('settings:save'),
+  bgList: inv('bgstore:list'), bgRead: inv('bgstore:read'), bgDownload: inv('bgstore:download'), bgImport: inv('bgstore:import'), bgMeta: inv('bgstore:meta'),
+  bgExport: inv('bgstore:export'), bgOpenFolder: inv('bgstore:openFolder'), bgDelete: inv('bgstore:delete'), bgDeleteKind: inv('bgstore:deleteKind'),
+  bgConfirm: inv('bgstore:confirm'), bgConfirmVault: inv('bgstore:confirmVault'), bgConfirmPlain: inv('bgstore:confirmPlain'),
+  onBgProgress: fn => ipcRenderer.on('bgstore:progress', (_e, d) => fn(d)),
   pickKey: inv('dialog:key'),
   importMoba: inv('import:moba'),
   exportJson: inv('export:json'),
