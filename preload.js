@@ -61,7 +61,7 @@ contextBridge.exposeInMainWorld('api', {
   renameFolder: inv('folder:rename'),
   deleteFolder: inv('folder:delete'),
   saveSettings: inv('settings:save'),
-  bgList: inv('bgstore:list'), bgRead: inv('bgstore:read'), bgDownload: inv('bgstore:download'), bgImport: inv('bgstore:import'), bgMeta: inv('bgstore:meta'),
+  bgList: inv('bgstore:list'), bgRead: inv('bgstore:read'), bgDownload: inv('bgstore:download'), bgDownloadVideo: inv('bgstore:downloadVideo'), bgImport: inv('bgstore:import'), bgMeta: inv('bgstore:meta'),
   bgOpenFolder: inv('bgstore:openFolder'), bgDelete: inv('bgstore:delete'), bgDeleteKind: inv('bgstore:deleteKind'),
   bgConfirm: inv('bgstore:confirm'), bgConfirmVault: inv('bgstore:confirmVault'), bgConfirmPlain: inv('bgstore:confirmPlain'),
   onBgProgress: fn => ipcRenderer.on('bgstore:progress', (_e, d) => fn(d)),

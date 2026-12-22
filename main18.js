@@ -19,8 +19,13 @@ const open = (key, buf) => {
   const d = crypto.createDecipheriv('aes-256-gcm', key, buf.subarray(5, 17)); d.setAuthTag(buf.subarray(17, 33));
   return Buffer.concat([d.update(buf.subarray(33)), d.final()]);
 };
-const ID_RE = /^(\d\d|u-[a-z0-9]{6,20})$/;
-const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.bmp': 'image/bmp', '.gif': 'image/gif' };
+const ID_RE = /^(\d\d|u-[a-z0-9]{6,20}|v(720|1080|2160)-(30|60)-\d\d)$/;
+const MIME = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.bmp': 'image/bmp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm' };
+// живые фоны (видео) — ветка media, тоже зашифрованы
+const VSRC = (k, n) => [
+  `https://raw.githubusercontent.com/Dubstep2004/apex-term/media/live/${k}/${n}.apexbg`,
+  `https://ghfast.top/https://raw.githubusercontent.com/Dubstep2004/apex-term/media/live/${k}/${n}.apexbg`,
+];
 const EXT = Object.fromEntries(Object.entries(MIME).map(([e, m]) => [m, e === '.jpeg' ? '.jpg' : e]));
 
 function init(ctx) {
@@ -84,12 +89,11 @@ function init(ctx) {
 
   // скачать оригинал 4K: проверка (AES-GCM) и перешифровка локальным ключом
   const inflight = new Map();
-  ipcMain.handle('bgstore:download', (e, id, name) => {
-    if (!/^\d\d$/.test(id) || +id < 1 || +id > 50) throw new Error('Неверный фон');
+  const fetchSeal = (e, id, urls, check, meta) => {
     if (inflight.has(id)) return inflight.get(id);
     const p = (async () => {
       let last = 'нет связи';
-      for (const url of SRC(id)) {
+      for (const url of urls) {
         try {
           const r = await enet.fetch(url, { headers: { 'User-Agent': 'APEX-Term' }, signal: AbortSignal.timeout(120000) });
           if (!r.ok) { last = 'сервер ответил ' + r.status; continue; }
@@ -97,9 +101,9 @@ function init(ctx) {
           const rd = r.body.getReader();
           for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(Buffer.from(value)); got += value.length; if (Date.now() - tick > 150) { tick = Date.now(); try { e.sender.send('bgstore:progress', { id, got, total }); } catch { } } }
           const plain = open(kNet(), Buffer.concat(parts));
-          if (plain[0] !== 0xff || plain[1] !== 0xd8) throw new Error('файл повреждён');
+          if (!check(plain)) throw new Error('файл повреждён');
           fs.writeFileSync(file(id), seal(localKey(), plain));
-          st().items[id] = { kind: 'orig', name: String(name || id).slice(0, 80), mime: 'image/jpeg', size: plain.length, w: 3840, h: 2160, date: Date.now() }; save();
+          st().items[id] = { ...meta, size: plain.length, date: Date.now() }; save();
           try { e.sender.send('bgstore:progress', { id, got: total || got, total: total || got, done: true }); } catch { }
           return { ok: true, size: plain.length };
         } catch (er) { last = /Хранилище|Шифрование/.test(er.message) ? er.message : (er.name === 'TimeoutError' ? 'слишком долго' : er.message); if (/Хранилище|Шифрование/.test(er.message)) break; }
@@ -107,6 +111,17 @@ function init(ctx) {
       return { ok: false, error: 'Не удалось скачать: ' + last };
     })().finally(() => inflight.delete(id));
     inflight.set(id, p); return p;
+  };
+  ipcMain.handle('bgstore:download', (e, id, name) => {
+    if (!/^\d\d$/.test(id) || +id < 1 || +id > 50) throw new Error('Неверный фон');
+    return fetchSeal(e, id, SRC(id), b => b[0] === 0xff && b[1] === 0xd8, { kind: 'orig', name: String(name || id).slice(0, 80), mime: 'image/jpeg', w: 3840, h: 2160 });
+  });
+  // живое видео: качество 720/1080/2160 и 30/60 кадров
+  ipcMain.handle('bgstore:downloadVideo', (e, n, q, fps, name) => {
+    n = String(n); q = String(q); fps = String(fps);
+    if (!/^\d\d$/.test(n) || +n < 1 || +n > 50 || !/^(720|1080|2160)$/.test(q) || !/^(30|60)$/.test(fps)) throw new Error('Неверное видео');
+    const id = `v${q}-${fps}-${n}`, k = `${q}-${fps}`;
+    return fetchSeal(e, id, VSRC(k, n), b => b.length > 12 && b.subarray(4, 8).toString() === 'ftyp', { kind: 'video', bg: n, q: +q, fps: +fps, name: String(name || n).slice(0, 80), mime: 'video/mp4', w: { 720: 1280, 1080: 1920, 2160: 3840 }[q], h: +q }).then(r => r && r.ok ? { ...r, id } : r);
   });
 
   // свой фон: копия в хранилище (зашифрованная) — не слетит, если исходник переместить или удалить
@@ -114,12 +129,13 @@ function init(ctx) {
     p = String(p || '').replace(/^file:\/+/, process.platform === 'win32' ? '' : '/');
     try { p = decodeURIComponent(p); } catch { }
     const ext = path.extname(p).toLowerCase();
-    if (!MIME[ext]) return { ok: false, error: 'Это не картинка (нужен JPG, PNG, WEBP, BMP или GIF)' };
+    if (!MIME[ext]) return { ok: false, error: 'Нужна картинка (JPG, PNG, WEBP, BMP, GIF) или видео (MP4, WEBM)' };
     let data; try { data = fs.readFileSync(p); } catch { return { ok: false, error: 'Файл не найден' }; }
-    if (data.length > 60 * 1048576) return { ok: false, error: 'Картинка больше 60 МБ' };
+    const isVid = /^video\//.test(MIME[ext]);
+    if (data.length > (isVid ? 300 : 60) * 1048576) return { ok: false, error: isVid ? 'Видео больше 300 МБ' : 'Картинка больше 60 МБ' };
     const id = 'u-' + Date.now().toString(36) + crypto.randomBytes(2).toString('hex');
     try { fs.writeFileSync(file(id), seal(localKey(), data)); } catch (e) { return { ok: false, error: e.message }; }
-    st().items[id] = { kind: 'own', name: path.basename(p).slice(0, 80), mime: MIME[ext], size: data.length, date: Date.now() }; save();
+    st().items[id] = { kind: isVid ? 'ownvideo' : 'own', name: path.basename(p).slice(0, 80), mime: MIME[ext], size: data.length, date: Date.now() }; save();
     return { ok: true, id };
   });
   ipcMain.handle('bgstore:meta', (_e, id, m) => {
