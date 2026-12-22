@@ -1330,3 +1330,8 @@ if ($('#homeFind')) {
     if (e.key === 'Enter') { const first = $('#recent .rc'); if (first) first.click(); }
   });
 }
+
+// если строка мониторинга не помещается — прячем график CPU и сжимаем отступы
+(() => { const st = $('#status'); if (!st || !window.ResizeObserver) return;
+  const fit = () => { st.classList.remove('tight'); st.classList.add('nat'); const over = st.scrollWidth > st.clientWidth + 1; st.classList.remove('nat'); st.classList.toggle('tight', over); };
+  new ResizeObserver(fit).observe(st); setInterval(fit, 5000); })();
