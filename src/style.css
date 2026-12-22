@@ -749,3 +749,5 @@ canvas.livehome{position:absolute;inset:0;width:100%;height:100%;pointer-events:
 #dlgSettings .settabs::-webkit-scrollbar{height:4px}#dlgSettings .settabs::-webkit-scrollbar-button{display:none}#dlgSettings .settabs::-webkit-scrollbar-thumb{background:var(--line);border-radius:2px}
 
 .vaultrem{display:flex;align-items:center;gap:8px;margin:10px 2px 0;cursor:pointer;font-size:13px}
+
+.updcount{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:300;display:flex;gap:14px;align-items:center;padding:10px 16px;border-radius:10px;background:linear-gradient(90deg,#1f7a4d,#2b6cb0);color:#fff;font-weight:600;box-shadow:0 8px 30px rgba(0,0,0,.45)}

@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('api', {
   capture: inv('capture:rect'), sftpChmod: inv('sftp:chmod'), sftpReadB64: inv('sftp:readB64'),
   wslList: inv('wsl:list'), serialList: inv('serial:list'), vnc: inv('vnc:open'), sessSpawn: inv('session:spawn'), fsOpen: inv('fs:open'),
   updDownload: inv('update:download'), updRun: inv('update:run'),
+  updNotify: inv('update:notify'), updVersions: inv('update:versions'), updHealthy: inv('update:healthy'), updIdle: inv('update:idle'),
+  onUpdFocus: on('update:focus'), onUpdRollback: on('update:rollbackNow'),
   monActive: (ids, pause) => ipcRenderer.send('mon:active', ids, pause), monRestart: () => ipcRenderer.send('mon:restart'),
   onGameOpen: on('game:open'),
   getStore: inv('store:get'),

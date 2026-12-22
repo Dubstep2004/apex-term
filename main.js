@@ -236,15 +236,16 @@ function applyWindowPrefs() {
 ipcMain.on('win:prefs', applyWindowPrefs);
 
 // ---------- трей ----------
-let tray = null;
+let tray = null, trayUpd = null, trayRebuild = null; // trayUpd — новая версия для пункта «Обновить» в трее
 function showWin() { if (!win) return; win.show(); if (win.isMinimized()) win.restore(); win.focus(); }
 function makeTray() {
   if (tray) return;
   try {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 16, height: 16 }));
     tray.setToolTip('APEX Term');
-    const rebuild = () => tray && tray.setContextMenu(Menu.buildFromTemplate([
+    const rebuild = trayRebuild = () => tray && tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Открыть APEX Term', click: showWin },
+      ...(trayUpd ? [{ label: `⬇ Обновить до ${trayUpd}`, click: () => { showWin(); send('update:focus', true); } }] : []),
       { type: 'separator' },
       ...((store.tunnels || []).length ? [{ label: 'Туннели', submenu: (store.tunnels || []).map(t => ({ label: `${tunnels.get(t.id)?.status === 'on' ? '● ' : '○ '}${t.name}`, click: () => tunnels.get(t.id)?.status === 'on' ? (stopTunnel(t.id), tunnelUpdate()) : tunnelStartImpl(t.id) })) }, { type: 'separator' }] : []),
       { label: 'Игры', submenu: [['mines', 'Сапёр'], ['2048', '2048'], ['snake', 'Змейка'], ['sudoku', 'Судоку'], ['tetris', 'Тетрис'], ['ttt', 'Крестики-нолики'], ['memory', 'Найди пару']].map(([id, label]) => ({ label, click: () => { showWin(); send('game:open', id); } })) },
@@ -1099,7 +1100,7 @@ async function updateCheckFallback(status) {
     return { ok: true, latest: v, url: `${base}/download/v${v}/APEX-Term-Setup-${v}.exe`, size: 0, digest: '', page: `${base}/tag/v${v}`, notes: '', fallback: true };
   } catch { return { ok: false, error: 'GitHub ответил ' + status }; }
 }
-ipcMain.handle('update:check', async () => {
+async function updateCheckGithub() {
   try {
     // ответ ждём не дольше 15 секунд: если API GitHub завис или недоступен — проверяем по странице релиза
     const r = await enet.fetch('https://api.github.com/repos/Dubstep2004/apex-term/releases/latest', { headers: { 'User-Agent': 'APEX-Term' }, signal: AbortSignal.timeout(15000) });
@@ -1109,7 +1110,9 @@ ipcMain.handle('update:check', async () => {
     const exe = (j.assets || []).find(a => /^APEX-Term-Setup-.*\.exe$/i.test(a.name)) || (j.assets || []).find(a => /setup.*\.exe$/i.test(a.name) && !/web/i.test(a.name));
     return { ok: true, latest: (j.tag_name || '').replace(/^v/, ''), url: exe ? exe.browser_download_url : j.html_url, size: exe ? exe.size : 0, digest: exe ? exe.digest || '' : '', page: j.html_url, notes: j.body || '' };
   } catch (e) { const f = await updateCheckFallback('нет ответа'); return f.ok ? f : { ok: false, error: 'Нет связи с GitHub' }; }
-});
+}
+// если GitHub недоступен — узнаём версию через зеркало jsDelivr (1.5.17)
+ipcMain.handle('update:check', async () => { const r = await updateCheckGithub(); if (r.ok) return r; try { const m = await require('./main16').mirrorCheck(); if (m.ok) return m; } catch { } return r; });
 ipcMain.handle('open:url', (_e, u) => { if (/^https?:\/\//.test(u)) shell.openExternal(u); });
 
 // ---------- Скачать и запустить установщик обновления ----------
@@ -1542,3 +1545,8 @@ const m15ctx = {
   readLog: async () => M14.readLog(), backupNow: t => M14.backupNow('-' + t)
 };
 require('./main15').init(m15ctx);
+// 1.5.17: уведомление и трей о новой версии, откат, проверка после установки, расписание
+const m16ctx = { ...m15ctx, showWin: () => showWin(),
+  setTrayUpdate: v => { trayUpd = v; try { if (tray) { tray.setToolTip(v ? `APEX Term — вышла версия ${v}` : 'APEX Term'); trayRebuild && trayRebuild(); } } catch { } } };
+require('./main16').init(m16ctx);
+m14ctx.onUpdRun = (...a) => { try { m16ctx.onUpdRun && m16ctx.onUpdRun(...a); } catch { } };

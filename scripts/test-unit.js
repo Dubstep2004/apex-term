@@ -7,6 +7,14 @@ const test = (name, fn) => { try { fn(); ok++; console.log('  ✔ ' + name); } c
 
 console.log('lib15 — ошибки, подсветка, двойной клик, уровни, ОС');
 const L = require(path.join(root, 'src/lib15.js'));
+test('обновления 1.5.17: сравнение версий и зеркало только с контрольной суммой', () => {
+  const src = fs.readFileSync(path.join(root, 'main16.js'), 'utf8');
+  const cmp = eval('(' + src.match(/const cmpVer = (\(a, b\) => \{[\s\S]*?return 0; \})/)[1] + ')');
+  assert(cmp('1.5.17', '1.5.9') === 1 && cmp('1.5.9', '1.5.17') === -1 && cmp('1.5.16', '1.5.16') === 0);
+  const m14 = fs.readFileSync(path.join(root, 'main14.js'), 'utf8');
+  assert(/useMirrors = [^\n]*meta\.digest && \/\^sha256:\//.test(m14), 'зеркало без контрольной суммы запрещено');
+  assert(/'MZ'/.test(m14), 'проверка, что это программа Windows');
+});
 test('сейф без пароля: ключ не уходит в окно и в экспорт', () => { const m = fs.readFileSync(path.join(root, 'main.js'), 'utf8'); assert(/PRIVATE_SETTINGS = \[[^\]]*'autoVault'/.test(m)); assert(/const \{ hello, syncPw, autoVault,/.test(m)); assert(/delete store\.settings\.autoVault; masterKey = null/.test(m)); });
 test('объяснение: command not found', () => assert.strictEqual(L.explainError('bash: htop: command not found').title, 'Команда не найдена'));
 test('объяснение: нет места', () => assert.strictEqual(L.explainError('write error: No space left on device').title, 'Закончилось место на диске'));
@@ -80,7 +88,7 @@ console.log('Окно программы');
     assert(!miss.length, 'не объявлены: ' + miss.join(', '));
   });
   test('index.html: все скрипты есть на диске', () => { const h = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8'); for (const m of h.matchAll(/<script src="([^"]+)"/g)) assert(fs.existsSync(path.join(root, 'src', m[1])), m[1]); });
-  for (const f of [...files, path.join(root, 'src/lib15.js'), path.join(root, 'main.js'), path.join(root, 'main14.js'), path.join(root, 'main15.js'), path.join(root, 'preload.js')])
+  for (const f of [...files, path.join(root, 'src/lib15.js'), path.join(root, 'main.js'), path.join(root, 'main14.js'), path.join(root, 'main15.js'), path.join(root, 'main16.js'), path.join(root, 'preload.js')])
     test('синтаксис: ' + path.basename(f), () => { new (require('vm').Script)(fs.readFileSync(f, 'utf8'), { filename: f }); });
 }
 

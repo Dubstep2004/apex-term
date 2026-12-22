@@ -414,6 +414,8 @@ async function downloadUpdate(url, version, meta, onProg) {
   const file = path.join(dir, `APEX-Term-Setup-${version}.exe`), part = file + '.part';
   const check = async f => {
     const st = fs.statSync(f);
+    // это должна быть программа Windows (файл начинается с «MZ»), а не страница ошибки или обрезанный файл
+    { const fd = fs.openSync(f, 'r'); const b = Buffer.alloc(2); fs.readSync(fd, b, 0, 2, 0); fs.closeSync(fd); if (b.toString('latin1') !== 'MZ' || st.size < 1024 * 1024) throw new Error('Скачанный файл — не установщик APEX Term'); }
     if (meta && meta.size && st.size !== meta.size) throw new Error(`Файл повреждён: размер ${st.size} вместо ${meta.size}`);
     if (meta && meta.digest && /^sha256:/.test(meta.digest)) {
       const h = await new Promise((res, rej) => { const hs = crypto.createHash('sha256'); fs.createReadStream(f).on('data', d => hs.update(d)).on('end', () => res(hs.digest('hex'))).on('error', rej); });
@@ -421,18 +423,40 @@ async function downloadUpdate(url, version, meta, onProg) {
     }
   };
   if (fs.existsSync(file)) { try { await check(file); return file; } catch { fs.unlinkSync(file); } }
-  let have = 0; try { have = fs.statSync(part).size; } catch { }
-  if (meta && meta.size && have >= meta.size) { fs.unlinkSync(part); have = 0; }
-  const headers = { 'User-Agent': 'APEX-Term' }; if (have) headers.Range = `bytes=${have}-`;
-  const r = await enet.fetch(url, { headers });
-  if (!r.ok) throw new Error('GitHub ответил ' + r.status);
-  if (have && r.status !== 206) have = 0;
-  const total = (meta && meta.size) || (have + (+r.headers.get('content-length') || 0));
-  const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
-  const reader = r.body.getReader(); let done = have, last = 0;
-  for (;;) { const { value, done: end } = await reader.read(); if (end) break; if (!out.write(Buffer.from(value))) await new Promise(res => out.once('drain', res)); done += value.length; if (onProg && Date.now() - last > 200) { last = Date.now(); onProg({ done, total, resumed: have }); } }
-  await new Promise(res => out.end(res));
-  await check(part);
+  // источники: сначала GitHub, затем запасные зеркала — только если известна контрольная сумма SHA-256
+  // (её даёт GitHub), поэтому подменённый файл с зеркала не пройдёт проверку
+  const MIRRORS = ['https://ghfast.top/', 'https://gh-proxy.com/'];
+  const useMirrors = (((C && C.store && C.store().settings) || {}).updMirror !== false) && meta && meta.digest && /^sha256:/.test(meta.digest);
+  const sources = [url, ...(useMirrors ? MIRRORS.map(m => m + url) : [])];
+  let lastErr = null, total = 0;
+  for (let si = 0; si < sources.length; si++) {
+    const src = sources[si], isLast = si === sources.length - 1;
+    let have = 0; try { have = fs.statSync(part).size; } catch { }
+    if (meta && meta.size && have >= meta.size) { fs.unlinkSync(part); have = 0; }
+    const headers = { 'User-Agent': 'APEX-Term' }; if (have) headers.Range = `bytes=${have}-`;
+    const ac = new AbortController();
+    try {
+      const r = await enet.fetch(src, { headers, signal: ac.signal });
+      if (!r.ok) throw new Error((si ? 'Зеркало' : 'GitHub') + ' ответил ' + r.status);
+      if (have && r.status !== 206) have = 0;
+      total = (meta && meta.size) || (have + (+r.headers.get('content-length') || 0));
+      if (onProg) onProg({ done: have, total, source: si ? src.replace(/^https:\/\/([^/]+).*/, '$1') : 'GitHub' });
+      const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
+      const reader = r.body.getReader(); let done = have, last = 0;
+      // слишком медленно (меньше 30 КБ/с за 20 секунд) — переходим на зеркало, скачанное не теряется
+      const t0 = Date.now(), start = have; let slow = false;
+      const watch = isLast ? null : setInterval(() => { if (Date.now() - t0 > 20000 && (done - start) / ((Date.now() - t0) / 1000) < 30 * 1024) { slow = true; ac.abort(); } }, 2000);
+      try {
+        for (;;) { const { value, done: end } = await reader.read(); if (end) break; if (!out.write(Buffer.from(value))) await new Promise(res => out.once('drain', res)); done += value.length; if (onProg && Date.now() - last > 200) { last = Date.now(); onProg({ done, total }); } }
+      } catch (e) { await new Promise(res => out.end(res)); if (watch) clearInterval(watch); throw slow ? new Error('медленно') : e; }
+      if (watch) clearInterval(watch);
+      await new Promise(res => out.end(res));
+      try { await check(part); } catch (e) { try { fs.unlinkSync(part); } catch { } throw e; }
+      lastErr = null; break;
+    } catch (e) { lastErr = e; if (isLast) throw e; }
+  }
+  if (lastErr) throw lastErr;
+
   fs.renameSync(part, file);
   if (onProg) onProg({ done: total, total });
   for (const n of fs.readdirSync(dir)) if (n !== path.basename(file)) try { fs.unlinkSync(path.join(dir, n)); } catch { }
@@ -669,6 +693,7 @@ function init(ctx) {
   });
   ipcMain.handle('update:run', (_e, mode) => {
     if (!pendingInstaller || !fs.existsSync(pendingInstaller)) return { ok: false, error: 'Обновление ещё не скачано' };
+    try { ctx.onUpdRun && ctx.onUpdRun(pendingInstaller, mode); } catch { }
     if (mode === 'onquit') { ctx.setQuitInstaller(pendingInstaller); return { ok: true }; }
     const args = mode === 'silent' ? ['/S', '--force-run'] : [];
     spawn(pendingInstaller, args, { detached: true, stdio: 'ignore' }).unref();
