@@ -282,7 +282,7 @@ checkUpdates = async function (silent) {
 };
 // если удачной проверки ещё не было — проверить, когда появилась сеть или окно снова стало активным
 // а также раз в 10 минут, когда вы возвращаетесь в окно программы или на главный экран
-const updRetryNow = () => { if (S && !S.locked && APP && set().checkUpdates !== false && (!checkUpdates.okAt || Date.now() - checkUpdates.okAt > 10 * 60000) && !checkUpdates.busy) { checkUpdates.busy = true; checkUpdates(true).finally(() => { checkUpdates.busy = false; }); } };
+const updRetryNow = () => { if (S && !S.locked && APP && set().checkUpdates !== false && (!checkUpdates.okAt || (updEvery() > 0 && Date.now() - checkUpdates.okAt > Math.min(10, updEvery()) * 60000)) && !checkUpdates.busy) { checkUpdates.busy = true; checkUpdates(true).finally(() => { checkUpdates.busy = false; }); } };
 window.addEventListener('online', () => setTimeout(updRetryNow, 3000));
 window.addEventListener('focus', () => setTimeout(updRetryNow, 500));
 function showCachedUpdate() {

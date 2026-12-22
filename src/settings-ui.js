@@ -8,7 +8,7 @@ const SET_TABS = [
 ];
 // значения по умолчанию для всех настроек
 const DEF = {
-  'restore': false, 'checkUpdates': true, 'confirmClose': false, 'autoBackup': true, 'lang': 'ru',
+  'restore': false, 'checkUpdates': true, 'updEvery': 20, 'confirmClose': false, 'autoBackup': true, 'lang': 'ru',
   'general.editor': '',
   'fontSize': 14, 'term.font': '', 'termTheme': 'app', 'cursor': 'block', 'copyOnSelect': true, 'rightClickPaste': true, 'bell': false,
   'term.pasteWarn': true, 'term.highlight': true, 'term.hlWords': '', 'term.scrollback': 10000,
@@ -70,7 +70,8 @@ const BUILD = {
     return [
       G('Запуск и работа',
         F('check', 'confirmClose', 'Спрашивать перед закрытием вкладки с подключением'),
-        F('check', 'checkUpdates', 'Проверять обновления на GitHub при запуске и раз в 6 часов'),
+        F('check', 'checkUpdates', 'Проверять обновления на GitHub'),
+        F('select', 'updEvery', 'Как часто проверять, пока программа открыта', { options: [['5', 'Каждые 5 минут'], ['10', 'Каждые 10 минут'], ['20', 'Каждые 20 минут'], ['30', 'Каждые 30 минут'], ['60', 'Каждый час'], ['180', 'Каждые 3 часа'], ['360', 'Каждые 6 часов'], ['0', 'Только при запуске']] }),
         F('select', 'lang', 'Язык интерфейса', { options: [['ru', 'Русский'], ['en', 'English']] })),
       G('Внешний редактор',
         F('file', 'general.editor', 'Открывать файлы сервера в программе', { ph: 'встроенный редактор (пусто)', filters: [{ name: 'Программы', extensions: ['exe'] }] }),

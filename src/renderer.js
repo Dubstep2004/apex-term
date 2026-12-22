@@ -1129,8 +1129,13 @@ $('#updInstall').onclick = installUpdate;
 $('#updNews').onclick = () => updInfo && menuAlert(`Что нового в ${updInfo.latest}`, (updInfo.notes || '').replace(/!\[[^\]]*\]\(https:\/\/img\.shields\.io\/badge\/([^-)]*)[^)]*\)/g, (m, l) => '[' + decodeURIComponent(l) + ']').replace(/<[^>]+>/g, '').split('\n').map(l => l.replace(/^#+\s*/, '').trim()).filter(l => l && !/^\|/.test(l)).slice(0, 30));
 $('#updGh').onclick = () => updInfo && api.openUrl(updInfo.page);
 $('#updHide').onclick = () => { if (updInfo) saveSettings({ updSkip: updInfo.latest }); hideUpdBar(); toast('Напомню о следующей версии. Обновиться можно в Настройки → Общие.'); };
-// пока программа открыта — проверяем каждые 20 минут (раньше раз в 6 часов, и новая версия на главном экране не появлялась)
-setInterval(() => { if (S && !S.locked && set().checkUpdates !== false) checkUpdates(true); }, 20 * 60 * 1000);
+// пока программа открыта — проверяем с частотой из настроек (Общие → «Как часто проверять»), по умолчанию каждые 20 минут
+const updEvery = () => { const v = S && S.settings ? +(S.settings.updEvery ?? 20) : 20; return isFinite(v) && v >= 0 ? v : 20; };
+setInterval(() => {
+  if (!S || S.locked || set().checkUpdates === false) return;
+  const m = updEvery(), last = checkUpdates.okAt || checkUpdates.tryAt || 0;
+  if (m > 0 && Date.now() - last >= m * 60000 - 5000) { checkUpdates.tryAt = Date.now(); checkUpdates(true); }
+}, 60 * 1000);
 
 // звук сигнала терминала
 let actx = null;
