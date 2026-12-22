@@ -62,9 +62,10 @@
   if (typeof setSt === 'function') {
     const _setSt = setSt;
     const NUM = /\d+(?:[.,]\d+)?/g;
+    const TWEEN = new Set(['#stCpu', '#stMem', '#stUp', '#stDown', '#stDisk', '#stUptime']); // хост и пользователя не «прокручиваем»
     setSt = function (sel, v) {
       const b = document.querySelector(sel + ' b');
-      if (!b || !animOn()) return _setSt(sel, v);
+      if (!b || !animOn() || !TWEEN.has(sel)) { if (b) { cancelAnimationFrame(b._raf); delete b.dataset.v; } return _setSt(sel, v); }
       const from = b.dataset.v != null ? b.dataset.v : b.textContent, to = String(v);
       b.dataset.v = to;
       cancelAnimationFrame(b._raf);
@@ -114,9 +115,16 @@
   if (lock) new MutationObserver(() => { if (lock.classList.contains('show')) once(lock.querySelector('.ico-lock'), 'lockin', 800); }).observe(lock, { attributes: true, attributeFilter: ['class'] });
   const lockErr = document.getElementById('lockErr');
   if (lockErr) new MutationObserver(() => { if (lockErr.textContent.trim() && !/Провер/.test(lockErr.textContent)) once(document.getElementById('lockInput'), 'shake', 600); }).observe(lockErr, { childList: true, characterData: true, subtree: true });
-  // ошибка пароля в окне сейфа — поле «трясётся»
-  new MutationObserver(ms => { for (const m of ms) { const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (el && el.classList && el.classList.contains('vaulterr') && /невер|ошиб|не подход|не совпад/i.test(el.textContent)) once(el.parentElement && el.parentElement.querySelector('.vaultpw'), 'shake', 600); } })
-    .observe(document.body, { childList: true, characterData: true, subtree: true });
+  // ошибка пароля в окне сейфа — поле «трясётся» (без слежки за всем окном: смотрим только после Enter/клика в окне с паролем)
+  const vaultCheck = e => {
+    const box = e.target && e.target.closest && e.target.closest('.modal, .dlg, #dlgTool');
+    const err = box && box.querySelector('.vaulterr'); if (!err) return;
+    const before = err.textContent; let n = 0;
+    const tick = () => { if (++n > 20) return; const t = err.textContent; if (t !== before && /невер|ошиб|не подход|не совпад/i.test(t)) once(box.querySelector('.vaultpw'), 'shake', 600); else setTimeout(tick, 120); };
+    setTimeout(tick, 80);
+  };
+  document.addEventListener('click', vaultCheck, true);
+  document.addEventListener('keydown', e => { if (e.key === 'Enter') vaultCheck(e); }, true);
 
   // ---- 9. подсказка мониторинга всплывает мягко ----
   const tip = document.getElementById('sttip');

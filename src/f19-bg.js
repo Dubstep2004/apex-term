@@ -53,12 +53,21 @@ function bgEnsure(id) {
   bgLoading.set(id, (async () => {
     try {
       const r = await api.bgRead(id);
-      if (r && r.data) { bgBlobs.set(id, URL.createObjectURL(new Blob([r.data], { type: r.mime || 'image/jpeg' }))); applyPhotoBg(); bgListeners.forEach(f => { try { f(); } catch { } }); }
+      if (r && r.data) { bgBlobs.set(id, URL.createObjectURL(new Blob([r.data], { type: r.mime || 'image/jpeg' }))); bgTrim(); applyPhotoBg(); bgListeners.forEach(f => { try { f(); } catch { } }); }
       else if (r && r.error) toast('⚠ Фон: ' + r.error, 5000);
     } catch { } finally { bgLoading.delete(id); }
   })());
 }
 const bgDrop = id => { const u = bgBlobs.get(id); if (u) { URL.revokeObjectURL(u); bgBlobs.delete(id); } };
+// не держать в памяти все расшифрованные фоны (наведение по карточкам, смена качества): оставить последние 6 и те, что на экране
+function bgTrim() {
+  if (bgBlobs.size <= 6) return;
+  const keep = new Set();
+  const v = bgGet('bgPhoto'); if (v) { keep.add(v); try { keep.add(bgVidId(v)); } catch { } }
+  if (bgHover) keep.add(bgHover);
+  document.querySelectorAll('#photoBg video').forEach(x => x.dataset.id && keep.add(x.dataset.id));
+  for (const id of [...bgBlobs.keys()]) { if (bgBlobs.size <= 6) break; if (!keep.has(id)) bgDrop(id); }
+}
 
 const bgGet = k => { try { return getD('display.' + k); } catch { return (sub('display') || {})[k]; } };
 // встроенный фон: скачанный оригинал 4K, пока не загружен — облегчённая версия; свой фон — из хранилища
@@ -482,7 +491,8 @@ BUILD.display = async function () {
   return a;
 };
 
-document.getElementById('dlgSettings') && document.getElementById('dlgSettings').addEventListener('closed', () => { bgHover = null; });
+// закрыли настройки, пока мышь была над карточкой — убрать предпросмотр и вернуть сохранённый фон
+document.getElementById('dlgSettings') && document.getElementById('dlgSettings').addEventListener('closed', () => { if (bgHover != null) { bgHover = null; applyPhotoBg(); } });
 // при запуске и после сохранения настроек
 if (typeof applyUI === 'function') { const _applyUI19 = applyUI; applyUI = function () { const r = _applyUI19.apply(this, arguments); applyPhotoBg(); return r; }; }
 (async () => {

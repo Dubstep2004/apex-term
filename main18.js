@@ -72,11 +72,12 @@ function init(ctx) {
   });
 
   const list = () => {
-    const b = st(), items = [];
+    const b = st(), items = []; let pruned = false;
     for (const [id, m] of Object.entries(b.items)) {
-      let size = 0; try { size = fs.statSync(file(id)).size; } catch { delete b.items[id]; continue; }
+      let size = 0; try { size = fs.statSync(file(id)).size; } catch { delete b.items[id]; pruned = true; continue; }
       items.push({ id, ...m, fsize: size });
     }
+    if (items.length !== Object.keys(b.items).length || pruned) save();
     return { ok: true, items, total: items.reduce((a, x) => a + x.fsize, 0), dir: dir(), encrypted: true };
   };
   ipcMain.handle('bgstore:list', () => { try { return list(); } catch (e) { return { ok: false, error: e.message, items: [] }; } });
@@ -95,18 +96,20 @@ function init(ctx) {
       let last = 'нет связи';
       for (const url of urls) {
         try {
-          const r = await enet.fetch(url, { headers: { 'User-Agent': 'APEX-Term' }, signal: AbortSignal.timeout(120000) });
+          // обрыв по «тишине»: если 45 секунд не пришло ни байта — пробуем следующую ссылку (медленный интернет не мешает докачать)
+          const ac = new AbortController(); let idle = setTimeout(() => ac.abort(), 45000); const poke = () => { clearTimeout(idle); idle = setTimeout(() => ac.abort(), 45000); };
+          const r = await enet.fetch(url, { headers: { 'User-Agent': 'APEX-Term' }, signal: ac.signal }).finally(poke);
           if (!r.ok) { last = 'сервер ответил ' + r.status; continue; }
           const total = +r.headers.get('content-length') || 0, parts = []; let got = 0, tick = 0;
           const rd = r.body.getReader();
-          for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(Buffer.from(value)); got += value.length; if (Date.now() - tick > 150) { tick = Date.now(); try { e.sender.send('bgstore:progress', { id, got, total }); } catch { } } }
+          for (;;) { const { done, value } = await rd.read(); poke(); if (done) { clearTimeout(idle); break; } parts.push(Buffer.from(value)); got += value.length; if (Date.now() - tick > 150) { tick = Date.now(); try { e.sender.send('bgstore:progress', { id, got, total }); } catch { } } }
           const plain = open(kNet(), Buffer.concat(parts));
           if (!check(plain)) throw new Error('файл повреждён');
           fs.writeFileSync(file(id), seal(localKey(), plain));
           st().items[id] = { ...meta, size: plain.length, date: Date.now() }; save();
           try { e.sender.send('bgstore:progress', { id, got: total || got, total: total || got, done: true }); } catch { }
           return { ok: true, size: plain.length };
-        } catch (er) { last = /Хранилище|Шифрование/.test(er.message) ? er.message : (er.name === 'TimeoutError' ? 'слишком долго' : er.message); if (/Хранилище|Шифрование/.test(er.message)) break; }
+        } catch (er) { last = /Хранилище|Шифрование/.test(er.message) ? er.message : (er.name === 'AbortError' || er.name === 'TimeoutError' ? 'связь пропала' : er.message); if (/Хранилище|Шифрование/.test(er.message)) break; }
       }
       return { ok: false, error: 'Не удалось скачать: ' + last };
     })().finally(() => inflight.delete(id));

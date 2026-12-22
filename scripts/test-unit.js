@@ -16,6 +16,18 @@ test('обновления 1.5.17: сравнение версий и зерка
   assert(/'MZ'/.test(m14), 'проверка, что это программа Windows');
 });
 test('сейф без пароля: ключ не уходит в окно и в экспорт', () => { const m = fs.readFileSync(path.join(root, 'main.js'), 'utf8'); assert(/PRIVATE_SETTINGS = \[[^\]]*'autoVault'/.test(m)); assert(/const \{ hello, syncPw, autoVault,/.test(m)); assert(/delete store\.settings\.autoVault; masterKey = null/.test(m)); });
+test('фоны: шифрование .apexbg — расшифровка и защита от подмены', () => {
+  const Module = require('module'); const orig = Module._load;
+  Module._load = function (req) { if (req === 'electron') return {}; return orig.apply(this, arguments); };
+  let m; try { m = require(path.join(root, 'main18.js'))._test; } finally { Module._load = orig; }
+  const key = require('crypto').randomBytes(32), data = Buffer.from('APEX фон 4K');
+  const box = m.seal(key, data);
+  assert(box.subarray(0, 4).toString() === 'APXB' && !box.includes(data), 'нет заголовка или видно содержимое');
+  assert(m.open(key, box).equals(data), 'не расшифровалось');
+  const bad = Buffer.from(box); bad[bad.length - 1] ^= 1;
+  assert.throws(() => m.open(key, bad)); assert.throws(() => m.open(require('crypto').randomBytes(32), box));
+});
+test('фоны: у каждого из 50 фонов есть картинки 4K, 1080p, 720p и миниатюра', () => { for (let i = 1; i <= 50; i++) { const n = String(i).padStart(2, '0'); for (const p of [`src/bg/${n}.webp`, `src/bg/1080/${n}.webp`, `src/bg/720/${n}.webp`, `src/bg/t/${n}.webp`]) assert(fs.existsSync(path.join(root, p)), p); } });
 test('объяснение: command not found', () => assert.strictEqual(L.explainError('bash: htop: command not found').title, 'Команда не найдена'));
 test('объяснение: нет места', () => assert.strictEqual(L.explainError('write error: No space left on device').title, 'Закончилось место на диске'));
 test('объяснение: ключ SSH важнее «нет прав»', () => assert.strictEqual(L.explainError('Permission denied (publickey).').title, 'Сервер не принял ключ'));
