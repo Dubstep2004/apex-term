@@ -1129,7 +1129,8 @@ $('#updInstall').onclick = installUpdate;
 $('#updNews').onclick = () => updInfo && menuAlert(`Что нового в ${updInfo.latest}`, (updInfo.notes || '').replace(/!\[[^\]]*\]\(https:\/\/img\.shields\.io\/badge\/([^-)]*)[^)]*\)/g, (m, l) => '[' + decodeURIComponent(l) + ']').replace(/<[^>]+>/g, '').split('\n').map(l => l.replace(/^#+\s*/, '').trim()).filter(l => l && !/^\|/.test(l)).slice(0, 30));
 $('#updGh').onclick = () => updInfo && api.openUrl(updInfo.page);
 $('#updHide').onclick = () => { if (updInfo) saveSettings({ updSkip: updInfo.latest }); hideUpdBar(); toast('Напомню о следующей версии. Обновиться можно в Настройки → Общие.'); };
-setInterval(() => { if (S && set().checkUpdates !== false) checkUpdates(true); }, 6 * 3600 * 1000);
+// пока программа открыта — проверяем каждые 20 минут (раньше раз в 6 часов, и новая версия на главном экране не появлялась)
+setInterval(() => { if (S && !S.locked && set().checkUpdates !== false) checkUpdates(true); }, 20 * 60 * 1000);
 
 // звук сигнала терминала
 let actx = null;

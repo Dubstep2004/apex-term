@@ -281,7 +281,8 @@ checkUpdates = async function (silent) {
   return r;
 };
 // если удачной проверки ещё не было — проверить, когда появилась сеть или окно снова стало активным
-const updRetryNow = () => { if (S && !S.locked && APP && set().checkUpdates !== false && !checkUpdates.okAt && !checkUpdates.busy) { checkUpdates.busy = true; checkUpdates(true).finally(() => { checkUpdates.busy = false; }); } };
+// а также раз в 10 минут, когда вы возвращаетесь в окно программы или на главный экран
+const updRetryNow = () => { if (S && !S.locked && APP && set().checkUpdates !== false && (!checkUpdates.okAt || Date.now() - checkUpdates.okAt > 10 * 60000) && !checkUpdates.busy) { checkUpdates.busy = true; checkUpdates(true).finally(() => { checkUpdates.busy = false; }); } };
 window.addEventListener('online', () => setTimeout(updRetryNow, 3000));
 window.addEventListener('focus', () => setTimeout(updRetryNow, 500));
 function showCachedUpdate() {
@@ -306,3 +307,6 @@ boot();
 // панель «Инструменты» слева строилась до того, как подключались группы 1.4–1.5
 // («Новый сервер и VPN», «Панели сервера» и др.) — перестраиваем её, когда загружены все модули
 try { renderToolsTree(); } catch { }
+
+// при переходе на главный экран — проверить, не вышла ли новая версия
+if (typeof activate === 'function') { const _act15u = activate; activate = function (id, ...a) { const r = _act15u.call(this, id, ...a); if (id === 'home') setTimeout(updRetryNow, 300); return r; }; }
