@@ -797,11 +797,9 @@ canvas.livehome{position:absolute;inset:0;width:100%;height:100%;pointer-events:
 .notesrow.col textarea{width:100%;resize:vertical}
 .proxybox{margin-top:12px}
 #toast{white-space:pre-line}
-/* как в MobaXterm: блоки строки мониторинга растягиваются на всю ширину, крупнее и с отступами */
+/* вариант B: строка мониторинга выше и крупнее (блоки не растягиваются в ширину) */
 #status{gap:3px;padding:2px 3px}
-#status .st{flex:1 1 auto;justify-content:flex-start;gap:calc(7px * var(--sts,1));height:calc(26px * var(--sts,1));font-size:calc(14px * var(--sts,1));line-height:calc(24px * var(--sts,1));padding:0 calc(10px * var(--sts,1))}
-#status #stHost{flex-grow:1.6}
-#status .st .ico.xs{width:calc(16px * var(--sts,1));height:calc(16px * var(--sts,1))}
-#status .arrow{font-size:calc(16px * var(--sts,1))}
-#cpuGraph{height:calc(18px * var(--sts,1));width:calc(100px * var(--sts,1));margin-left:auto}
-#status.tight .st{flex-grow:0}
+#status .st{flex:0 1 auto;justify-content:flex-start;gap:calc(8px * var(--sts,1));height:calc(38px * var(--sts,1));font-size:calc(16px * var(--sts,1));line-height:calc(36px * var(--sts,1));padding:0 calc(12px * var(--sts,1))}
+#status .st .ico.xs{width:calc(20px * var(--sts,1));height:calc(20px * var(--sts,1))}
+#status .arrow{font-size:calc(18px * var(--sts,1))}
+#cpuGraph{height:calc(28px * var(--sts,1));width:calc(140px * var(--sts,1));margin-left:4px}
