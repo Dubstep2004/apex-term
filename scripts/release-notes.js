@@ -24,6 +24,17 @@ out.push(`<p align="center">${rel.date}</p>\n`);
 const order = Object.keys(CHANGELOG_TAGS);
 const counts = order.map(t => [t, rel.items.filter(i => i[0] === t).length]).filter(([, n]) => n);
 out.push('<p align="center">\n' + counts.map(([t, n]) => counter(CHANGELOG_TAGS[t].label, n, CHANGELOG_TAGS[t].color)).join('\n') + '\n</p>\n');
+// картинки к релизу: shots: [['файл в docs/screenshots', 'подпись'], …] — таблица по две в ряд
+if (rel.shots && rel.shots.length) {
+  const img = ([f, c]) => `<img src="https://raw.githubusercontent.com/${repo}/main/docs/screenshots/${f}" width="430" alt="${c}"><br><b>${c}</b>`;
+  const wide = rel.shots.filter(x => x[2] === 'wide'), grid = rel.shots.filter(x => x[2] !== 'wide');
+  for (const w of wide) out.push(`<p align="center"><img src="https://raw.githubusercontent.com/${repo}/main/docs/screenshots/${w[0]}" width="720" alt="${w[1]}"><br><b>${w[1]}</b></p>\n`);
+  if (grid.length) {
+    out.push('<table>');
+    for (let i = 0; i < grid.length; i += 2) out.push(`<tr><td align="center" width="50%">${img(grid[i])}</td><td align="center" width="50%">${grid[i + 1] ? img(grid[i + 1]) : ''}</td></tr>`);
+    out.push('</table>\n');
+  }
+}
 // разделы как в больших релизах: заголовки, жирные названия, «Проблема / Решение» у исправлений
 const KEY = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣', '🔟'];
 const SECTIONS = [['new', '✨ Новые возможности'], ['sec', '🛡️ Безопасность'], ['imp', '⚡ Улучшения'], ['fix', '🐛 Исправленные ошибки']];
