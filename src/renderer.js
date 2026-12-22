@@ -403,11 +403,25 @@ async function rememberRecent(s) {
   const r = (set().recent || []).filter(id => id !== s.id); r.unshift(s.id);
   await saveSettings({ recent: r.slice(0, 12) }); renderRecent();
 }
+// главный экран как в MobaXterm: строка поиска сессии и компактный список «Недавние сессии» —
+// только значок и название (логин и IP — во всплывающей подсказке, если не включено «Скрыть IP»)
 function renderRecent() {
   const box = $('#recent'); box.innerHTML = '';
-  const list = (set().recent || []).map(id => S.sessions.find(s => s.id === id)).filter(Boolean);
-  if (!list.length) box.append(h('div', { class: 'hint' }, 'Пока пусто. Создайте сессию или импортируйте из MobaXterm.'));
-  for (const s of list) box.append(h('div', { class: 'rc', onclick: () => openSession(s) }, ico(sessIcon(s)), h('div', {}, h('b', {}, s.name), h('small', {}, s.hidden ? '🔒 в сейфе' : s.type === 'browser' ? s.url : `${s.user}@${s.host}`))));
+  const q = (($('#homeFind') || {}).value || '').trim().toLowerCase();
+  const title = $('#recentTitle');
+  let list;
+  if (q) {
+    list = S.sessions.filter(s => [s.name, s.host, s.url, s.folder, s.note].join(' ').toLowerCase().includes(q)).slice(0, 12);
+    if (title) title.textContent = list.length ? 'Найдено' : 'Ничего не найдено';
+  } else {
+    list = (set().recent || []).map(id => S.sessions.find(s => s.id === id)).filter(Boolean).slice(0, 6);
+    if (title) title.textContent = 'Недавние сессии';
+    if (!list.length) box.append(h('div', { class: 'hint' }, 'Пока пусто. Создайте сессию или импортируйте из MobaXterm.'));
+  }
+  for (const s of list) {
+    const tip = (typeof isPrivacy === 'function' && isPrivacy()) || s.hidden ? s.name : (s.type === 'browser' ? s.url : `${s.user ? s.user + '@' : ''}${s.host || ''}`) || s.name;
+    box.append(h('div', { class: 'rc', title: tip, onclick: () => openSession(s) }, ico(sessIcon(s)), h('div', {}, h('b', {}, s.name))));
+  }
 }
 
 function openSession(s) {
@@ -1307,3 +1321,12 @@ async function localMenu(btn) {
 }
 $('#tabAdd').onclick = () => sub('misc').plusAction === 'local' ? openLocalTab() : openSessionDialog();
 $('#tbFull').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+
+// поиск сессии на главном экране: Enter — открыть первую найденную, Esc — очистить
+if ($('#homeFind')) {
+  $('#homeFind').addEventListener('input', () => renderRecent());
+  $('#homeFind').addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.target.value = ''; renderRecent(); }
+    if (e.key === 'Enter') { const first = $('#recent .rc'); if (first) first.click(); }
+  });
+}

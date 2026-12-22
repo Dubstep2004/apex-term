@@ -121,6 +121,9 @@ body{display:flex;flex-direction:column}
 #views{flex:1;position:relative;background:var(--term);min-height:0}
 .view{position:absolute;inset:0;display:none}
 .view.active{display:flex}
+/* главный экран прокручивается, если недавних сессий много (раньше нижние карточки обрезались) */
+#view-home.active{overflow-y:auto}
+#view-home .homebox{flex:none}
 .view.split{display:grid;grid-template-columns:1fr 1fr;gap:3px;background:#111}
 .termwrap{position:relative;flex:1;padding:4px 0 0 6px;min-width:0;min-height:0;height:100%}
 .termwrap .xterm{height:100%}
@@ -752,3 +755,10 @@ canvas.livehome{position:absolute;inset:0;width:100%;height:100%;pointer-events:
 .vaultrem{display:flex;align-items:center;gap:8px;margin:10px 2px 0;cursor:pointer;font-size:13px}
 
 .updcount{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);z-index:300;display:flex;gap:14px;align-items:center;padding:10px 16px;border-radius:10px;background:linear-gradient(90deg,#1f7a4d,#2b6cb0);color:#fff;font-weight:600;box-shadow:0 8px 30px rgba(0,0,0,.45)}
+
+/* главный экран как в MobaXterm: поиск и компактные недавние сессии */
+#homeFind{display:block;width:100%;margin:18px 0 4px;padding:9px 12px;font-size:14px;background:var(--bg2);border:1px solid var(--line);border-radius:6px;color:var(--text)}
+#homeFind:focus{outline:none;border-color:var(--acc)}
+#recent{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px}
+#recent .rc{padding:6px 10px}
+#recent .rc b{font-weight:500}
