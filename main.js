@@ -1293,16 +1293,18 @@ public static class HelloFront {
 } catch {}
 $r = Await ([Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync((-join [char[]](${Array.from(String(message), c => c.charCodeAt(0)).join(',')})))) ([Windows.Security.Credentials.UI.UserConsentVerificationResult])
 Write-Output "R:$r"`;
-    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', '-'], { windowsHide: true });
-    let out = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);
+    // скрипт передаётся целиком через -EncodedCommand: через stdin PowerShell читает команды по строкам
+    // и ломается на многострочных блоках (C#-код окна поверх), из-за чего Hello «не отвечал»
+    const enc = Buffer.from(ps, 'utf16le').toString('base64');
+    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', enc], { windowsHide: true });
+    let out = '', err = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => err += d);
     p.on('error', e => res({ ok: false, error: e.message }));
     p.on('close', () => {
       const m = out.match(/(NA|R):(\w+)/);
-      if (!m) return res({ ok: false, error: 'Windows Hello не ответил' });
+      if (!m) { const why = (err || out).replace(/\s+/g, ' ').replace(/#<\s*CLIXML|<[^>]+>/g, '').trim().slice(0, 160); try { M14.logError && M14.logError('hello', why); } catch { } return res({ ok: false, error: 'Windows Hello не ответил' + (why ? ' (' + why + ')' : '') }); }
       if (m[1] === 'NA') return res({ ok: false, error: m[2] === 'NotConfiguredForUser' ? 'Windows Hello не настроен: Параметры → Учётные записи → Варианты входа' : 'Windows Hello недоступен на этом ПК (' + m[2] + ')' });
       res(m[2] === 'Verified' ? { ok: true } : { ok: false, error: m[2] === 'Canceled' ? 'Отменено' : 'Проверка не пройдена (' + m[2] + ')' });
     });
-    p.stdin.end(ps);
   });
 }
 ipcMain.handle('hello:enable', async () => {
