@@ -234,3 +234,46 @@ window.EXTRA_TOOL_GROUPS = () => {
 };
 try { renderToolsTree(); } catch { }
 window.openDiskClean = openDiskClean; window.openHackCheck = openHackCheck;
+
+
+// ================= после обновления: плашка «Программа обновлена» на главном экране и окно «Что нового» =================
+// (настройки сами больше не открываются; полный список всех версий — в Настройки → «Что нового»)
+function whatsNewItems(prev) {
+  const newer = CHANGELOG.filter(c => !prev || cmpVer(c.v, prev) > 0);
+  return newer.length ? newer : CHANGELOG.slice(0, 1);
+}
+function openWhatsNew(prev) {
+  const list = whatsNewItems(prev), cur = APP.version, top = list[0] || {};
+  const counts = {}; list.forEach(c => c.items.forEach(([t]) => counts[t] = (counts[t] || 0) + 1));
+  const groups = [['new', '✨ Новое'], ['sec', '🛡 Безопасность'], ['imp', '⚡ Улучшено'], ['fix', '🔧 Исправлено']];
+  const body = h('div', { class: 'rn' },
+    h('div', { class: 'rnhead' }, h('i', { class: 'ico ico-logo rnlogo' }), h('div', {},
+      h('div', { class: 'rnver' }, `APEX Term ${cur}`), h('div', { class: 'rntitle' }, top.title || 'Новая версия'),
+      h('div', { class: 'rnmeta' }, top.date ? h('span', {}, '📅 ' + top.date) : null, prev && prev !== cur ? h('span', {}, `было ${prev} → стало ${cur}`) : null)),
+      h('div', { class: 'rncounts' }, groups.filter(([k]) => counts[k]).map(([k]) => { const g = CHANGELOG_TAGS[k]; return h('span', { class: 'rncount', style: `--c:${g.color}` }, h('b', {}, counts[k]), g.label); }))),
+    h('div', { class: 'rnlist' }, ...list.map(c => h('div', { class: 'rngroup' },
+      list.length > 1 ? h('div', { class: 'rngtitle' }, `Версия ${c.v} — ${c.title || ''}`) : null,
+      ...groups.flatMap(([k]) => c.items.filter(x => x[0] === k).map(([tg, text]) => h('div', { class: 'rnitem', style: `--c:${CHANGELOG_TAGS[tg].color}` }, tagEl(tg), h('span', {}, text))))))));
+  const close = () => { d.remove(); hideNewsBar(); };
+  const d = h('div', { class: 'modal show', style: 'z-index:62' }, h('div', { class: 'dlg wide rndlg' },
+    h('div', { class: 'dlgtitle' }, `🎉 Что нового в ${cur}`, h('button', { class: 'x', onclick: close }, '✕')),
+    h('div', { class: 'dlgbody' }, body),
+    h('div', { class: 'dlgfoot' },
+      h('button', { class: 'btn ok big', onclick: close }, 'Понятно'),
+      h('button', { class: 'btn', onclick: () => { close(); openSettings('news'); } }, 'Все версии'))));
+  d.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  document.body.append(d); if (window.i18nApply) i18nApply(d);
+}
+function hideNewsBar() { const b = $('#newsbar'); if (b) { b.remove(); requestAnimationFrame(fitAll); } }
+function showWhatsNew(prev) {
+  hideNewsBar();
+  const list = whatsNewItems(prev), n = list.reduce((a, c) => a + c.items.length, 0), top = list[0] || {};
+  const word = n % 10 === 1 && n % 100 !== 11 ? 'изменение' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'изменения' : 'изменений';
+  const bar = h('div', { id: 'newsbar' }, h('span', {}, '🎉'),
+    h('span', { class: 't' }, 'Программа обновлена до ', h('b', {}, APP.version), top.title ? ' — ' + top.title : '', ` · ${n} ${word}`),
+    h('button', { class: 'ubtn primary', onclick: () => openWhatsNew(prev) }, '📋 Что нового'),
+    h('button', { class: 'ubtn x', title: 'Скрыть', onclick: hideNewsBar }, '✕'));
+  $('#updbar').after(bar); requestAnimationFrame(fitAll);
+  if (window.i18nApply) i18nApply(bar);
+}
+window.showWhatsNew = showWhatsNew; window.openWhatsNew = openWhatsNew;

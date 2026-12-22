@@ -61,7 +61,7 @@ async function boot() {
     APP = await api.appInfo();
     // проверка обновлений ставится первой — что бы ни случилось дальше, плашка «Вышла новая версия» появится
     if (set().checkUpdates !== false) setTimeout(() => checkUpdates(true), 1500);
-    try { if (set().lastSeenVersion !== APP.version) { const first = !set().lastSeenVersion; await saveSettings({ lastSeenVersion: APP.version }); if (!first) openSettings('news'); } } catch (e) { console.error(e); }
+    try { if (set().lastSeenVersion !== APP.version) { const prev = set().lastSeenVersion, first = !prev; await saveSettings({ lastSeenVersion: APP.version }); if (!first) { const go = () => window.showWhatsNew ? showWhatsNew(prev) : openSettings('news'); document.readyState === 'complete' ? go() : window.addEventListener('load', go, { once: true }); } } } catch (e) { console.error(e); }
   }
 }
 function showLock() {
