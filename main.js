@@ -175,9 +175,29 @@ function publicStore() {
 const uid = () => crypto.randomBytes(6).toString('hex');
 
 // ---------- окно ----------
+// окно не должно уходить под панель задач Windows: размер и место — внутри рабочей области экрана,
+// а прошлый размер, место и «развёрнуто на весь экран» запоминаются (как в MobaXterm)
+function windowPlace() {
+  const { screen } = require('electron');
+  const saved = store && store.winState;
+  const fits = b => b && screen.getAllDisplays().some(d => { const w = d.workArea; return b.x >= w.x - 8 && b.y >= w.y - 8 && b.x + b.width <= w.x + w.width + 8 && b.y + b.height <= w.y + w.height + 8; });
+  if (saved && fits(saved)) return { bounds: { x: saved.x, y: saved.y, width: saved.width, height: saved.height }, max: !!saved.max };
+  const wa = screen.getPrimaryDisplay().workArea;
+  const width = Math.min(1360, wa.width), height = Math.min(840, wa.height);
+  // экран маленький (ноутбук, масштаб 125–150%) — сразу на весь экран, но над панелью задач
+  return { bounds: { x: wa.x + Math.round((wa.width - width) / 2), y: wa.y + Math.round((wa.height - height) / 2), width, height }, max: saved ? !!saved.max : (wa.height < 900 || wa.width < 1400) };
+}
+function rememberWindow() {
+  try {
+    if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+    const max = win.isMaximized(), b = max ? win.getNormalBounds() : win.getBounds();
+    store.winState = { x: b.x, y: b.y, width: b.width, height: b.height, max }; saveStore(store);
+  } catch { }
+}
 function createWindow() {
+  const place = windowPlace();
   win = new BrowserWindow({
-    width: 1360, height: 840, minWidth: 900, minHeight: 560,
+    ...place.bounds, minWidth: 900, minHeight: 560, show: false,
     backgroundColor: '#1e2430',
     title: 'APEX Term',
     icon: path.join(__dirname, 'build', 'icon.png'),
@@ -190,6 +210,10 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', e => e.preventDefault());
+  win.once('ready-to-show', () => { if (place.max) win.maximize(); win.show(); });
+  setTimeout(() => { if (win && !win.isDestroyed() && !win.isVisible()) { if (place.max) win.maximize(); win.show(); } }, 3000);
+  let remT = null; const rem = () => { clearTimeout(remT); remT = setTimeout(rememberWindow, 800); };
+  win.on('resize', rem); win.on('move', rem); win.on('maximize', rem); win.on('unmaximize', rem);
   win.on('minimize', () => send('win:minimize'));
   win.on('close', e => {
     if (!app.isQuitting && store && (store.settings.misc || {}).closeToTray) { e.preventDefault(); win.hide(); makeTray(); }
