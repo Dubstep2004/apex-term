@@ -407,7 +407,14 @@ $t=$asTask.MakeGenericMethod([Windows.Security.Credentials.UI.UserConsentVerifie
 
 // ---------- обновления: докачка, проверка, тихая установка ----------
 let pendingInstaller = null;
-async function downloadUpdate(url, version, meta, onProg) {
+// одна загрузка одной версии за раз: повторное нажатие или загрузка по расписанию ждут ту же загрузку
+const dlInflight = new Map();
+function downloadUpdate(url, version, meta, onProg) {
+  if (dlInflight.has(version)) return dlInflight.get(version);
+  const pr = downloadUpdate1(url, version, meta, onProg).finally(() => dlInflight.delete(version));
+  dlInflight.set(version, pr); return pr;
+}
+async function downloadUpdate1(url, version, meta, onProg) {
   const { net: enet } = require('electron');
   if (!/^https:\/\/github\.com\/Dubstep2004\/apex-term\/releases\/download\//.test(url)) throw new Error('Неверная ссылка обновления');
   const dir = path.join(app.getPath('userData'), 'updates'); fs.mkdirSync(dir, { recursive: true });
@@ -696,8 +703,12 @@ function init(ctx) {
     try { ctx.onUpdRun && ctx.onUpdRun(pendingInstaller, mode); } catch { }
     if (mode === 'onquit') { ctx.setQuitInstaller(pendingInstaller); return { ok: true }; }
     const args = mode === 'silent' ? ['/S', '--force-run'] : [];
-    spawn(pendingInstaller, args, { detached: true, stdio: 'ignore' }).unref();
-    setTimeout(() => { app.isQuitting = true; app.quit(); }, 800);
+    try {
+      const ch = spawn(pendingInstaller, args, { detached: true, stdio: 'ignore' });
+      ch.on('error', e => { logError('update', e); send('toast', 'Не удалось запустить установщик: ' + e.message + ' — его можно открыть вручную: ' + pendingInstaller); });
+      ch.unref();
+    } catch (e) { logError('update', e); return { ok: false, error: e.message }; }
+    setTimeout(() => { app.isQuitting = true; app.quit(); }, 1500);
     return { ok: true };
   });
 

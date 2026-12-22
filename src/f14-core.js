@@ -450,10 +450,25 @@ function themeEditor(existing) {
 
 // ================= ОБНОВЛЕНИЯ (докачка, проверка, тихая установка) =================
 installUpdate = async function () {
-  if (!updInfo || !updInfo.url) return;
-  const r = await api.updDownload(updInfo.url, updInfo.latest, { size: updInfo.size, digest: updInfo.digest });
-  if (!r.ok) { toast('Обновление не скачалось: ' + r.error + ' — нажмите ещё раз, загрузка продолжится с места обрыва', 8000); return; }
-  toast('Файл проверен ✓ Запускаю установку…'); api.updRun('interactive');
+  if (!updInfo) return toast('Сначала проверьте обновления: Настройки → Версии', 5000);
+  if (!updInfo.url || !/\/releases\/download\//.test(updInfo.url)) { toast('Открываю страницу версии на GitHub — скачайте установщик оттуда', 6000); return api.openUrl(updInfo.page); }
+  if (installUpdate.busy) return toast('Обновление уже скачивается — прогресс на зелёной плашке сверху');
+  installUpdate.busy = true;
+  // видно, что идёт загрузка: плашка сверху с процентами (раньше кнопка «Скачать и установить» как будто не работала)
+  $('#updVer').textContent = updInfo.latest; $('#updbar').hidden = false; document.documentElement.style.setProperty('--updh', '38px'); requestAnimationFrame(fitAll);
+  $('#updProg').hidden = false; $('#updFill').style.width = '0%'; $('#updPct').textContent = 'начинаю…';
+  $('#updInstall').disabled = true; $('#updInstall').textContent = 'Скачиваю…';
+  toast(`⬇ Скачиваю APEX Term ${updInfo.latest} — прогресс на плашке сверху`, 5000);
+  const r = await api.updDownload(updInfo.url, updInfo.latest, { size: updInfo.size, digest: updInfo.digest }).catch(e => ({ ok: false, error: e.message }));
+  installUpdate.busy = false;
+  if (!r.ok) {
+    $('#updInstall').disabled = false; $('#updInstall').textContent = '⬇ Обновить сейчас'; $('#updProg').hidden = true;
+    toast('Обновление не скачалось: ' + r.error + ' — нажмите ещё раз, загрузка продолжится с места обрыва', 9000); return;
+  }
+  $('#updInstall').textContent = 'Запускаю установку…'; $('#updPct').textContent = 'файл проверен ✓';
+  toast('Файл проверен ✓ Запускаю установку…');
+  const run = await api.updRun('interactive').catch(e => ({ ok: false, error: e.message }));
+  if (run && run.ok === false) { $('#updInstall').disabled = false; $('#updInstall').textContent = '⬇ Обновить сейчас'; toast('Не удалось запустить установщик: ' + run.error, 8000); }
 };
 const _checkUpdates14 = checkUpdates;
 checkUpdates = async function (silent) {
