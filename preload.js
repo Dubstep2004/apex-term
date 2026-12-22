@@ -110,7 +110,7 @@ contextBridge.exposeInMainWorld('api', {
   onToolOut: on('tool:out'),
   localOpenFile: inv('local:openFile'),
   localSaveFile: inv('local:saveFile'),
-  sftpOpenExternal: inv('sftp:openExternal'),
+  sftpOpenExternal: inv('sftp:openExternal'), onSftpChanged: on('sftp:changed'),
   pickFile: inv('dialog:file'),
   pickDir: inv('dialog:dir'),
   openPath: inv('open:path'),

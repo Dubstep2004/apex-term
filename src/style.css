@@ -236,7 +236,8 @@ legend{padding:0 6px;color:var(--acc)}
 .toolrow label{display:flex;flex-direction:column;gap:4px;flex:1;min-width:120px}
 .toolout{width:100%;min-height:90px;font:12px Consolas,monospace;background:var(--input);border:1px solid var(--line);border-radius:3px;padding:8px;white-space:pre-wrap;word-break:break-all;user-select:text}
 .tag-new{background:#e5484d;color:#fff;border-radius:8px;font-size:10px;padding:0 5px;margin-left:4px}
-.ctag{display:inline-block;min-width:104px;text-align:center;font-size:10.5px;font-weight:800;letter-spacing:.4px;color:#fff;padding:2px 8px;border-radius:10px;margin-right:10px;text-shadow:0 1px 1px rgba(0,0,0,.35)}
+/* метка в списке изменений: светлая заливка + рамка + текст цвета метки — читается в любом оформлении (раньше белый текст терялся на ярком фоне) */
+.ctag{display:inline-block;min-width:104px;text-align:center;font-size:10.5px;font-weight:800;letter-spacing:.4px;padding:2px 8px;border-radius:10px;margin-right:10px;color:color-mix(in srgb,var(--c,#2f9e5b) 72%,#fff)!important;background:color-mix(in srgb,var(--c,#2f9e5b) 20%,transparent)!important;border:1px solid var(--c,#2f9e5b);text-shadow:none}
 .citems{list-style:none;padding:0!important}
 .citems li{display:flex;align-items:center;padding:3px 0}
 .ccounts{display:flex;gap:6px;margin-top:6px;align-items:center}

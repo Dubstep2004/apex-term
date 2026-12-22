@@ -1426,27 +1426,54 @@ ipcMain.handle('local:saveFile', async (_e, file, text) => {
   if (!f) { const r = await dialog.showSaveDialog(win, { title: 'Сохранить файл' }); if (r.canceled) return { ok: false }; f = r.filePath; }
   fs.writeFileSync(f, text); return { ok: true, path: f };
 });
-// открыть файл сервера во внешнем редакторе — изменения сами загружаются обратно
-ipcMain.handle('sftp:openExternal', async (_e, tabId, remote) => {
+// открыть файл сервера на ПК (во внешнем редакторе или в программе Windows по умолчанию — Word, Блокнот,
+// Excel…) — при каждом сохранении на ПК файл сам загружается обратно на сервер
+const extEdits = new Map(); // remote@tab -> { local, watcher }
+let extYesAll = false;       // «Да для всех» — до закрытия программы
+ipcMain.handle('sftp:openExternal', async (_e, tabId, remote, mode, label) => {
   const editor = (store.settings.general || {}).editor;
-  if (!editor || !fs.existsSync(editor)) return { ok: false, error: 'Укажите внешний редактор в Настройки → Общие' };
+  const useEditor = mode !== 'default' && editor && fs.existsSync(editor);
+  if (mode !== 'default' && !useEditor && editor) return { ok: false, error: 'Внешний редактор не найден — проверьте путь в Настройки → Общие' };
   try {
-    const sftp = await getSftp(tabId);
-    const dir = path.join(app.getPath('temp'), 'apex-term-edit', uid());
-    fs.mkdirSync(dir, { recursive: true });
-    const local = path.join(dir, path.posix.basename(remote));
-    await p(cb => sftp.fastGet(remote, local, cb));
-    let busy = false, last = fs.statSync(local).mtimeMs;
-    const w = fs.watch(local, async () => {
-      if (busy) return; busy = true;
-      setTimeout(async () => {
-        try { const m = fs.statSync(local).mtimeMs; if (m !== last) { last = m; const s2 = await getSftp(tabId); await p(cb => s2.fastPut(local, remote, cb)); send('toast', `Сохранено на сервер: ${path.posix.basename(remote)}`); } } catch (e) { send('toast', 'Не удалось загрузить: ' + e.message); }
-        busy = false;
-      }, 400);
-    });
-    setTimeout(() => w.close(), 6 * 3600 * 1000);
-    spawn(editor, [local], { detached: true, stdio: 'ignore' }).unref();
-    return { ok: true };
+    const key = tabId + '|' + remote;
+    let ent = extEdits.get(key);
+    if (!ent || !fs.existsSync(ent.local)) {
+      const sftp = await getSftp(tabId);
+      const dir = path.join(app.getPath('temp'), 'apex-term-edit', uid());
+      fs.mkdirSync(dir, { recursive: true });
+      const local = path.join(dir, path.posix.basename(remote));
+      await p(cb => sftp.fastGet(remote, local, cb));
+      let last = fs.statSync(local).mtimeMs, timer = null, uploading = false, again = false;
+      const upload = async () => {
+        if (uploading) { again = true; return; }
+        let st; try { st = fs.statSync(local); } catch { return; } // Word/Excel сохраняют через временный файл — ждём, пока появится
+        if (st.mtimeMs === last) return;
+        uploading = true;
+        last = st.mtimeMs;
+        // как в MobaXterm: спросить, заменить ли файл на сервере (Да / Да для всех / Автосохранение / Нет / Отмена)
+        if (!extYesAll && !(store.settings.general || {}).extAutosave) {
+          const ans = await askRenderer('ext-save', { name: path.posix.basename(remote), where: label || 'сервере' }, tabId);
+          if (ans === 'all') extYesAll = true;
+          else if (ans === 'auto') { } // программа сама запомнила «Автосохранение» в настройках
+          else if (ans === 'cancel') { uploading = false; try { ent.watcher.close(); } catch { } extEdits.delete(key); send('toast', `Больше не слежу за ${path.posix.basename(remote)} — изменения на ПК на сервер не попадут`); return; }
+          else if (ans !== 'yes') { uploading = false; send('toast', 'Файл на сервере не изменён'); return; }
+        }
+        try {
+          const s2 = await getSftp(tabId); await p(cb => s2.fastPut(local, remote, cb));
+          send('toast', `💾 Сохранено на сервер: ${path.posix.basename(remote)} · ${new Date().toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`);
+          send('sftp:changed', tabId, path.posix.dirname(remote));
+        } catch (e) { send('toast', `Не удалось сохранить ${path.posix.basename(remote)} на сервер: ${e.message} — сохраните файл ещё раз`); last = 0; }
+        uploading = false; if (again) { again = false; upload(); }
+      };
+      // следим за папкой, а не за файлом: многие программы сохраняют через «записать копию и переименовать»
+      const watcher = fs.watch(dir, () => { clearTimeout(timer); timer = setTimeout(upload, 700); });
+      ent = { local, watcher };
+      extEdits.set(key, ent);
+      setTimeout(() => { try { watcher.close(); } catch { } extEdits.delete(key); }, 12 * 3600 * 1000);
+    }
+    if (useEditor) spawn(editor, [ent.local], { detached: true, stdio: 'ignore' }).unref();
+    else { const err = await shell.openPath(ent.local); if (err) return { ok: false, error: 'Windows не смогла открыть файл: ' + err }; }
+    return { ok: true, local: ent.local };
   } catch (e) { return { ok: false, error: e.message }; }
 });
 ipcMain.handle('dialog:file', async (_e, title, filters) => { const r = await dialog.showOpenDialog(win, { title, filters, properties: ['openFile'] }); return r.canceled ? '' : r.filePaths[0]; });

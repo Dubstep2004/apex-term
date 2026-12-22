@@ -367,7 +367,8 @@ $('#sessOk').onclick = async () => {
 
 // ================== МОДАЛКИ ==================
 function showModal(sel) { $(sel).classList.add('show'); }
-function hideModal(sel) { $(sel).classList.remove('show'); focusActive(); }
+// закрытие окна из кода тоже сообщает «closed» — иначе не срабатывала уборка (игра продолжала идти, окно оставалось широким и т.п.)
+function hideModal(sel) { const m = $(sel); if (!m) return; const was = m.classList.contains('show'); m.classList.remove('show'); if (was) m.dispatchEvent(new Event('closed')); focusActive(); }
 $$('.modal').forEach(m => {
   m.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { m.classList.remove('show'); m.dispatchEvent(new Event('closed')); focusActive(); });
   m.addEventListener('keydown', e => { if (e.key === 'Escape') { m.classList.remove('show'); m.dispatchEvent(new Event('closed')); focusActive(); } });
@@ -487,8 +488,8 @@ function openSshTab({ session = null, quick = null, title, noShell = false, teln
       else menu(e, [{ label: 'Копировать', fn: () => term.hasSelection() && api.clipWrite(term.getSelection()) }, { label: 'Вставить', fn: () => pasteTo(t) }, { label: 'Очистить экран', fn: () => term.clear() }, ...(window.X14 ? X14.termItems(t) : [])]);
     });
     wrap.addEventListener('mousedown', () => { if (splitMode && activeId !== id) activate(id); });
-    if (!local && document.documentElement.classList.contains('privacy')) term.writeln(`\x1b[36mПодключение к «${title}»…\x1b[0m`);
-    else if (!local) term.writeln(`\x1b[36mПодключение к ${session ? (telnet ? `${session.host}:${session.port} (Telnet)` : (session.hidden || !session.host || isPrivacy?.() ? `«${session.name}»` : `${session.user}@${session.host}:${session.port}`)) : `${quick.user}@${quick.host}:${quick.port}`}…\x1b[0m`);
+    // строка «Подключение к …» — без логина, IP и порта; исчезает, как только сервер ответил
+    if (!local) { term.writeln(`\x1b[36mПодключение к «${title}»…\x1b[0m`); tabConnLine.add(id); }
   } else {
     view.append(h('div', { class: 'sftpview' }, h('div', { class: 'homebox' }, h('div', { class: 'brand' }, iconEl(session && session.icon, session ? sessIcon(session) : 'sftp'), h('div', {}, h('h1', {}, title), h('p', {}, ({ file: 'Файлы этого компьютера открыты в панели слева.', ftp: 'FTP-сессия: файлы сервера открыты в панели слева. Перетаскивайте файлы мышкой.', s3: 'Хранилище S3: файлы открыты в панели слева. Перетаскивайте файлы мышкой.' })[session && session.type] || 'SFTP-сессия: файлы сервера открыты в панели слева. Перетаскивайте файлы мышкой.'))))));
   }
@@ -641,7 +642,13 @@ $('.tab.home').onclick = () => activate('home');
 $('#tabAdd').onclick = () => openSessionDialog();
 
 // ================== СОБЫТИЯ SSH ==================
-api.onData((id, d) => { const t = tabs.get(id); if (t && t.term) t.term.write(highlightKeywords(t, d)); });
+const tabConnLine = new Set();
+api.onData((id, d) => {
+  const t = tabs.get(id); if (!t || !t.term) return;
+  // первый ответ сервера — стереть строку «Подключение к …», если курсор всё ещё сразу под ней
+  if (tabConnLine.has(id)) { tabConnLine.delete(id); const b = t.term.buffer.active; if (b.cursorX === 0 && b.baseY + b.cursorY === 1) t.term.write('\x1b[1A\x1b[2K\r'); }
+  t.term.write(highlightKeywords(t, d));
+});
 api.onNotice((id, msg) => { const t = tabs.get(id); if (t && t.term) t.term.writeln(`\r\n\x1b[33m${msg}\x1b[0m`); else toast(msg, 6000); });
 api.onClosed(id => {
   const t = tabs.get(id); if (!t) return;
@@ -813,7 +820,7 @@ function sftpRow(t, f) {
     row.onclick();
     menu(e, [
       ...(f.dir ? [{ label: '📂 Открыть', fn: () => sftpLoad(t, full) }, { label: '↳ Перейти сюда в терминале', fn: () => t.term && api.write(t.id, `cd '${full.replace(/'/g, `'\\''`)}'\r`) }] :
-        [{ label: '✎ Открыть в редакторе', fn: () => openEditor(t, full, f.size) }, { label: '⤓ Скачать', fn: () => sftpDownload(t, full) }]),
+        [{ label: '💻 Открыть на ПК — сохранение сразу на сервер', fn: () => openOnPc(t, full) }, { label: '✎ Открыть в редакторе', fn: () => openEditor(t, full, f.size) }, { label: '⤓ Скачать', fn: () => sftpDownload(t, full) }]),
       ...(!f.dir ? [{ label: '⇄ Сравнить с другим файлом', fn: () => window.diffWithRemote && window.diffWithRemote(t, full) }] : []),
       { label: '✎ Переименовать', fn: async () => { const n = await prompt2('Переименовать', 'Новое имя:', f.name); if (n && n !== f.name) { const r = await api.sftpRename(t.id, full, pjoin(t.sftpPath, n)); r.ok ? sftpLoad(t, t.sftpPath) : toast(r.error); } } },
       { label: '⎘ Копировать путь', fn: () => { api.clipWrite(full); toast('Путь скопирован'); } },
@@ -867,10 +874,31 @@ function editorOpen(title, name, text, onSave) {
   $('#edSave').textContent = onSave.label || 'Сохранить';
   $('#edSave').onclick = async () => { const ok = await onSave.fn(cm.getValue()); if (ok) toast('Сохранено'); };
 }
+api.onSftpChanged((id, dir) => { const t = tabs.get(id); if (t && t.sftpPath === dir && typeof sftpLoad === 'function') sftpLoad(t, t.sftpPath); });
+// файл, открытый на ПК, изменили — заменить файл на сервере? (как в MobaXterm)
+function extSaveAsk(id, p) {
+  let done = false;
+  const fin = v => { if (done) return; done = true; d.remove(); api.askReply(id, v); };
+  const b = (label, v, cls = '') => h('button', { class: 'btn ' + cls, onclick: async () => { if (v === 'auto') { await saveSettings({ general: { ...sub('general'), extAutosave: true } }); toast('Готово: дальше изменённые файлы сохраняются на сервер без вопроса. Вернуть вопрос — Настройки → Общие', 6000); } fin(v); } }, label);
+  const d = h('div', { class: 'modal show', style: 'z-index:90' }, h('div', { class: 'dlg' },
+    h('div', { class: 'dlgtitle' }, '💾 Файл изменён', h('button', { class: 'x', onclick: () => fin('cancel') }, '✕')),
+    h('div', { class: 'dlgbody' }, h('p', {}, h('b', {}, `Файл «${p.name}» изменён на компьютере.`)), h('p', {}, `Заменить файл на «${p.where}» новым?`)),
+    h('div', { class: 'dlgfoot', style: 'flex-wrap:wrap;gap:8px' }, b('💾 Да', 'yes', 'ok'), b('💾 Да для всех', 'all'), b('💾 Автосохранение (больше не спрашивать)', 'auto'), b('✖ Нет', 'no'), b('Отмена', 'cancel'))));
+  d.addEventListener('keydown', e => { if (e.key === 'Escape') fin('no'); if (e.key === 'Enter') fin('yes'); });
+  document.body.append(d); if (window.i18nApply) i18nApply(d); d.querySelector('.btn.ok').focus();
+  try { api.flash && api.flash(); } catch { }
+}
+// открыть файл сервера в программе Windows (Word, Блокнот, Excel…) — сохранили на ПК, и он сразу на сервере
+async function openOnPc(t, full) {
+  toast('⏳ Открываю ' + full.split('/').pop() + '…');
+  const r = await api.sftpOpenExternal(t.id, full, 'default', t.title);
+  if (!r.ok) return toast(r.error, 6000);
+  toast('💻 Файл открыт на ПК. Нажмите «Сохранить» в программе — APEX Term предложит сохранить его на сервер', 6000);
+}
 async function openEditor(t, full, size) {
   if (size > 2 * 1024 * 1024) return sftpDownload(t, full);
   const ext = (sub('general').editor || '').trim();
-  if (ext) { const r = await api.sftpOpenExternal(t.id, full); if (r.ok) return toast('Открыто во внешнем редакторе — изменения сохранятся на сервер сами', 4500); toast(r.error); return; }
+  if (ext) { const r = await api.sftpOpenExternal(t.id, full, undefined, t.title); if (r.ok) return toast('Открыто во внешнем редакторе — изменения сохранятся на сервер сами', 4500); toast(r.error); return; }
   const r = await api.sftpRead(t.id, full);
   if (!r.ok) return toast(r.error);
   if (r.text.includes('\u0000')) { if (confirm('Это не текстовый файл. Скачать?')) sftpDownload(t, full); return; }
@@ -1074,7 +1102,7 @@ $$('.menu').forEach(m => m.onclick = e => {
 let APP = { version: '' };
 api.appInfo().then(i => { APP = i; });
 const cmpVer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
-function tagEl(t) { const g = CHANGELOG_TAGS[t] || CHANGELOG_TAGS.new; return h('span', { class: 'ctag', style: `background:${g.color}` }, g.label); }
+function tagEl(t) { const g = CHANGELOG_TAGS[t] || CHANGELOG_TAGS.new; return h('span', { class: 'ctag', style: `--c:${g.color}` }, g.label); }
 function renderNews() {
   const box = $('#newsBox'); box.innerHTML = '';
   CHANGELOG.forEach((r, i) => {
@@ -1253,6 +1281,7 @@ async function installKeyFor(s) {
 }
 api.onAsk((id, type, p) => {
   if (type === 'hostkey-changed' && window.hostKeyChanged) return hostKeyChanged(id, p);
+  if (type === 'ext-save') return extSaveAsk(id, p);
   if (type !== 'hostkey') return api.askReply(id, false);
   $('#askTitle').textContent = 'Новый сервер';
   const b = $('#askBody'); b.innerHTML = '';
