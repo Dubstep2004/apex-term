@@ -698,9 +698,19 @@ function updateStatusBar() {
   const c = $('#cpuGraph'), g = c.getContext('2d');
   g.fillStyle = '#111'; g.fillRect(0, 0, c.width, c.height);
   const hist = t && t.cpuHist && m ? t.cpuHist : [];
-  g.strokeStyle = '#3ddc84'; g.beginPath();
-  hist.forEach((v, i) => { const x = c.width - (hist.length - 1 - i) * 2 - 1, y = c.height - 1 - v / 100 * (c.height - 2); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-  g.stroke();
+  // автомасштаб графика: верх = самая большая нагрузка на графике (не меньше 5 %), чтобы были видны даже маленькие скачки
+  const auto = set().monAutoScale !== false;
+  const top = auto ? Math.min(100, Math.max(5, Math.ceil(Math.max(0, ...hist) * 1.25 / 5) * 5)) : 100;
+  if (auto && hist.length && top < 100) { g.fillStyle = 'rgba(61,220,132,.07)'; g.fillRect(0, 0, c.width, 1); }
+  // заливка под линией — график заметнее
+  if (hist.length > 1) {
+    const pts = hist.map((v, i) => [c.width - (hist.length - 1 - i) * 2 - 1, c.height - 1 - Math.min(1, v / top) * (c.height - 2)]);
+    g.beginPath(); g.moveTo(pts[0][0], c.height); pts.forEach(([x, y]) => g.lineTo(x, y)); g.lineTo(pts[pts.length - 1][0], c.height); g.closePath();
+    g.fillStyle = 'rgba(61,220,132,.22)'; g.fill();
+    g.strokeStyle = '#3ddc84'; g.lineWidth = 1; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+  }
+  c.title = auto ? `Шкала графика: 0–${top} %` : 'Шкала графика: 0–100 %';
+  c.dataset.top = top;
   if (tipFor) showTip(tipFor);
 }
 // подсказки при наведении — как в MobaXterm
@@ -1333,5 +1343,7 @@ if ($('#homeFind')) {
 
 // если строка мониторинга не помещается — прячем график CPU и сжимаем отступы
 (() => { const st = $('#status'); if (!st || !window.ResizeObserver) return;
-  const fit = () => { st.classList.remove('tight'); st.classList.add('nat'); const over = st.scrollWidth > st.clientWidth + 1; st.classList.remove('nat'); st.classList.toggle('tight', over); };
-  new ResizeObserver(fit).observe(st); setInterval(fit, 5000); })();
+  // автомасштаб строки: на широком окне блоки и шрифт крупнее, на узком — мельче (Настройки → Панель)
+  const scale = () => { const w = st.clientWidth || innerWidth; const k = typeof S !== 'undefined' && S && S.settings && S.settings.monAutoScale === false ? 1 : (w >= 1700 ? 1.15 : w >= 1350 ? 1.05 : w >= 1100 ? 1 : w >= 950 ? .93 : .86); st.style.setProperty('--sts', k); };
+  const fit = () => { scale(); st.classList.remove('tight'); st.classList.add('nat'); const over = st.scrollWidth > st.clientWidth + 1; st.classList.remove('nat'); st.classList.toggle('tight', over); };
+  new ResizeObserver(() => requestAnimationFrame(fit)).observe(st); setInterval(fit, 5000); })();

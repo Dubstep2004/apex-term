@@ -780,3 +780,9 @@ canvas.livehome{position:absolute;inset:0;width:100%;height:100%;pointer-events:
 #status.tight #cpuGraph{display:none}
 #status.tight .st{padding:0 4px}
 #status.nat .st{flex-shrink:0}
+
+/* автомасштаб строки мониторинга (--sts задаётся по ширине окна) */
+#status .st{height:calc(20px * var(--sts,1));font-size:calc(12px * var(--sts,1));line-height:calc(18px * var(--sts,1))}
+#status .st .ico.xs{width:calc(13px * var(--sts,1));height:calc(13px * var(--sts,1))}
+#status .arrow{font-size:calc(12px * var(--sts,1))}
+#cpuGraph{height:calc(14px * var(--sts,1));width:calc(80px * var(--sts,1))}
