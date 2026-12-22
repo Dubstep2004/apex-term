@@ -190,7 +190,7 @@ function openBgStore(onChange) {
     const pct = n => BGS.total ? Math.max(n ? 2 : 0, Math.round(n / Math.max(BGS.total, 1) * 100)) : 0;
     body.replaceChildren(
       h('div', { class: 'bgslock' }, h('span', { class: 'bgslock-i' }, '🔒'), h('div', {}, h('b', {}, 'Хранилище зашифровано'),
-        h('div', { class: 'small' }, 'Ключ привязан к твоей учётной записи Windows. На другом ПК или с флешки картинки не откроются. Сохранение, папка и удаление — только через Windows Hello.'))),
+        h('div', { class: 'small' }, 'Ключ привязан к твоей учётной записи Windows. На другом ПК или с флешки картинки не откроются. Папка и удаление — только через Windows Hello.'))),
       h('div', { class: 'bgssum' }, h('div', { class: 'grow' }, h('div', { class: 'bgssum-t' }, `Занято: ${mb(BGS.total)} · ${all.length} ${all.length === 1 ? 'фон' : all.length >= 2 && all.length <= 4 ? 'фона' : 'фонов'}`),
         h('div', { class: 'small dim' }, `Оригиналы 4K: ${no.length} (${mb(sz(no))}) · Свои фоны: ${nw.length} (${mb(sz(nw))}) · Встроенные 50 фонов не удаляются`)),
         h('button', { class: 'btn', onclick: () => act(() => api.bgOpenFolder()) }, '🔒 📂 Открыть папку')),
@@ -202,7 +202,6 @@ function openBgStore(onChange) {
           h('div', { class: 'small dim' }, `${it.kind === 'orig' ? 'Оригинал 4K' : 'Свой фон' + (it.w ? ` · ${it.w}×${it.h}` : '')} · 🔒 зашифрован · ${bgDate(it.date)}`)),
         h('div', { class: 'bgssize' }, mb(it.fsize)),
         h('button', { class: 'btn', title: 'Поставить фоном', onclick: async () => { await saveSettings({ display: { ...sub('display'), bgPhoto: it.id } }); applyPhotoBg(); if (typeof liveHome === 'function') liveHome(); draw(); onChange && onChange(); toast('🖼 Фон: ' + it.name); } }, '🖼'),
-        h('button', { class: 'btn', title: 'Сохранить картинку (Windows Hello)', onclick: () => act(() => api.bgExport(it.id), '💾 Сохранено') }, '🔒💾'),
         h('button', { class: 'btn', title: 'Показать в папке (Windows Hello)', onclick: () => act(() => api.bgOpenFolder(it.id)) }, '🔒📂'),
         h('button', { class: 'btn bgsdel', title: 'Удалить с ПК (Windows Hello)', onclick: () => delOne(it) }, '🔒🗑'))))
         : h('div', { class: 'bgsempty' }, flt === 'own' ? 'Своих фонов пока нет — «Свой фон…» в разделе «Фон».' : 'Пока пусто. Скачай оригинал 4K кнопкой «⬇ Оригинал 4K» или добавь свой фон.'),
@@ -230,7 +229,7 @@ BUILD.display = async function () {
   const prev = h('div', { class: 'bgprev' }, h('div', { class: 'bgprevimg' }), h('div', { class: 'bgprevui' }, h('i', { class: 'm' }), h('i', { class: 't' }), h('i', { class: 's' }), h('div', { class: 'c' }, h('b'), h('i'), h('i'))));
   const prevName = h('div', { class: 'bgprevname' });
   const status = h('div', { class: 'bgstatus small' });
-  const dlBtn = h('button', { class: 'btn' }), saveBtn = h('button', { class: 'btn' }, '🔒 💾 Сохранить картинку…');
+  const dlBtn = h('button', { class: 'btn' });
   const allBtn = h('button', { class: 'btn' }), allProg = h('div', { class: 'bgallprog' });
   const dlBusy = new Map(); // id -> текст прогресса
   const updSide = (v = cur()) => {
@@ -240,7 +239,6 @@ BUILD.display = async function () {
     dlBtn.style.display = builtin && !orig ? '' : 'none';
     dlBtn.disabled = dlBusy.has(v);
     dlBtn.textContent = dlBusy.get(v) || (builtin ? `⬇ Оригинал 4K (${mb(BG_ORIG_SIZES[+v - 1])})` : '');
-    saveBtn.style.display = v ? '' : 'none';
     const left = BG_LIST.filter(b => !bgItem(b.id));
     allBtn.style.display = bgAllRun ? 'none' : '';
     allBtn.disabled = !left.length;
@@ -261,7 +259,6 @@ BUILD.display = async function () {
     if (r.ok) toast('✓ Оригинал 4K скачан и стоит фоном'); else toast('⚠ ' + r.error, 6000);
     updSide(); live();
   };
-  saveBtn.onclick = async () => { const v = cur(); const it = BG_LIST.find(b => b.id === v); const r = await api.bgExport(v, it ? it.name : ''); if (r && r.ok) toast('💾 Сохранено: ' + r.path, 5000); else if (r && r.error && !r.canceled) toast('⚠ ' + r.error, 4000); };
   allBtn.onclick = async () => {
     allBtn.style.display = 'none';
     const stopBtn = h('button', { class: 'btn small', onclick: () => window._bgAllStop && window._bgAllStop() }, '⏹ Остановить');
@@ -304,7 +301,7 @@ BUILD.display = async function () {
   setTimeout(() => drawPrev(), 60);
   const top = h('div', { class: 'bgtop' }, prev, h('div', { class: 'bgtopside' }, prevName,
     h('p', { class: 'hint small left' }, 'Наведи на картинку — фон сразу появится за окном настроек и здесь. Клик — выбрать.'),
-    status, h('div', { class: 'bgbtns' }, dlBtn, saveBtn),
+    status, h('div', { class: 'bgbtns' }, dlBtn),
     Btn('👁 Посмотреть на весь экран', look), allBtn, allProg,
     Btn('📦 Хранилище фонов', () => openBgStore(async () => {
       // фон мог удалиться — убрать его карточку

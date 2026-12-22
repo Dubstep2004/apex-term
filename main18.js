@@ -1,5 +1,5 @@
 // APEX Term 1.5.31 — хранилище фонов: оригиналы 4K (скачиваются по одному), свои фоны,
-// шифрование (ключ привязан к учётной записи Windows), Windows Hello для сохранения/папки/удаления.
+// шифрование (ключ привязан к учётной записи Windows), Windows Hello для папки и удаления.
 'use strict';
 const { app, dialog, shell, safeStorage, net: enet } = require('electron');
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -130,19 +130,6 @@ function init(ctx) {
   });
 
   // ---- только после Windows Hello ----
-  ipcMain.handle('bgstore:export', async (_e, id, builtinName) => {
-    gate();
-    let data, mime = 'image/jpeg', name;
-    if (ok(id) && st().items[id]) { const m = st().items[id]; data = open(localKey(), fs.readFileSync(file(id))); mime = m.mime || mime; name = m.name; }
-    else if (/^\d\d$/.test(String(id))) { data = fs.readFileSync(path.join(__dirname, 'src', 'bg', id + '.webp')); mime = 'image/webp'; name = builtinName || id; }
-    else return { ok: false, error: 'Фон не найден' };
-    const ext = EXT[mime] || '.jpg';
-    const base = String(name).replace(/\.[a-z0-9]+$/i, '').replace(/[\\/:*?"<>|]/g, '');
-    const r = await dialog.showSaveDialog(ctx.win(), { title: 'Сохранить картинку', defaultPath: path.join(app.getPath('pictures'), 'APEX Term - ' + base + ext), filters: [{ name: 'Картинка', extensions: [ext.slice(1)] }] });
-    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
-    fs.writeFileSync(r.filePath, data);
-    return { ok: true, path: r.filePath };
-  });
   ipcMain.handle('bgstore:openFolder', async (_e, id) => { gate(); if (ok(id) && fs.existsSync(file(id))) shell.showItemInFolder(file(id)); else await shell.openPath(dir()); return { ok: true }; });
   const del = id => { try { fs.unlinkSync(file(id)); } catch { } delete st().items[id]; };
   ipcMain.handle('bgstore:delete', (_e, id) => { gate(); if (!ok(id)) return { ok: false }; del(id); save(); return { ok: true }; });
