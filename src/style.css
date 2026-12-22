@@ -427,7 +427,7 @@ legend{padding:0 6px;color:var(--acc)}
 .tab.grouped{box-shadow:inset 0 3px 0 var(--grp)}
 .tab.tcol{background:color-mix(in srgb,var(--tabc) 30%,var(--bg3))}
 .tab.tcol.active{background:color-mix(in srgb,var(--tabc) 45%,var(--bg2))}
-html.privacy .rc small,html.privacy #stHost b,html.privacy .pii,html.privacy #fHost,html.privacy #fUser,html.privacy #sttip,html.privacy .vrow .dim{filter:blur(5px);transition:filter .2s}
+html.privacy .rc small,html.privacy #stHost b,html.privacy .pii,html.privacy #fHost,html.privacy #fUser,html.privacy #sttip.pii,html.privacy .vrow .dim{filter:blur(5px);transition:filter .2s}
 html.privacy .rc:hover small,html.privacy #fHost:focus,html.privacy #fUser:focus{filter:none}
 .dlg.xwide{width:1060px}
 .p14{display:flex;flex-direction:column;gap:10px;min-height:120px}

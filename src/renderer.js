@@ -708,6 +708,8 @@ function showTip(id) {
   if (!m || !TIPS[id]) { tip.hidden = true; return; }
   tipFor = id;
   try { tip.textContent = TIPS[id](m); } catch { tip.textContent = '…'; }
+  // в режиме «Скрыть IP» размываем только подсказки, где бывают адреса (имя сервера, вывод «who»), остальные читаются
+  tip.classList.toggle('pii', id === 'stHost' || id === 'stUser');
   tip.hidden = false;
   const r = $('#' + id).getBoundingClientRect();
   tip.style.left = Math.max(4, Math.min(r.left, innerWidth - tip.offsetWidth - 8)) + 'px';
