@@ -824,11 +824,11 @@ canvas.livehome{position:absolute;inset:0;width:100%;height:100%;pointer-events:
 #newsbar .t{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* 1.5.30: фон-картинка */
-#photoBg{position:fixed;inset:0;z-index:-1;pointer-events:none;background-color:var(--bg);transition:background-image .25s}
-#photoBg::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,var(--dim,.35))}
+#photoBg,.photobg{position:fixed;inset:0;z-index:-1;pointer-events:none;background-color:var(--bg)}
+.photobg::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,var(--dim,.35))}
 html.photo body{background:transparent!important}
 html.photo #view-home{background:transparent!important}
-html.photo.light #photoBg::after{background:rgba(255,255,255,calc(var(--dim,.35) * .5 + .45))}
+html.photo.light .photobg::after{background:rgba(255,255,255,calc(var(--dim,.35) * .5 + .45))}
 .bggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:8px;max-height:330px;overflow-y:auto;padding:2px 4px 2px 0}
 .bgcard{display:flex;height:auto;min-width:0;flex-direction:column;gap:3px;padding:3px;border:2px solid transparent;border-radius:8px;background:var(--bg3);color:var(--text);cursor:pointer;text-align:left;font-size:11.5px}
 .bgcard:hover{border-color:color-mix(in srgb,var(--acc) 50%,transparent)}
@@ -883,3 +883,34 @@ html.photo.light #photoBg::after{background:rgba(255,255,255,calc(var(--dim,.35)
 .bgsfoot{display:flex;gap:8px;align-items:center}
 .bgsask{width:430px;padding:16px}.bgsask-h{font-weight:600;font-size:15px;margin-bottom:8px}.bgsask-t{font-size:13px;color:var(--dim);margin-bottom:14px}
 .bgsdanger{background:#c62828!important;color:#fff!important;border-color:#c62828!important}
+
+/* 1.5.33: анимации — логотип, плавная смена фона, кнопки и окна (выключаются: Настройки → Вид → «Плавные анимации») */
+.brand .ico-logo{position:relative;overflow:hidden;border-radius:22%;animation:logoIn .7s cubic-bezier(.2,.9,.3,1.2) both}
+.brand .ico-logo::before{content:'';position:absolute;top:-20%;bottom:-20%;left:0;width:38%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-160%) skewX(-18deg);animation:logoShine 5.5s ease-in-out 1.2s infinite}
+.brand .ico-logo::after{content:'';position:absolute;left:33.6%;top:78.6%;width:14.4%;height:4.8%;background:linear-gradient(90deg,#021b4f,#011a68);animation:logoCur 1.1s steps(1) infinite}
+@keyframes logoShine{0%{transform:translateX(-160%) skewX(-18deg)}22%,100%{transform:translateX(330%) skewX(-18deg)}}
+@keyframes logoCur{0%{opacity:0}50%{opacity:1}}
+@keyframes logoIn{from{opacity:0;transform:scale(.7) rotate(-6deg)}}
+.brand h1,.brand p{animation:homeUp .5s ease-out both}.brand p{animation-delay:.08s}
+#view-home .homeacts>*,#homeFind,#recentTitle{animation:homeUp .45s ease-out both}
+#view-home .homeacts>*:nth-child(2){animation-delay:.06s}#view-home .homeacts>*:nth-child(3){animation-delay:.12s}
+#homeFind{animation-delay:.16s}#recentTitle{animation-delay:.2s}
+@keyframes homeUp{from{opacity:0;transform:translateY(10px)}}
+/* плавная смена фона */
+.photobg{transition:opacity .6s ease}.photobg.fadein{animation:fadeIn .6s ease both}.photobg.fadeout{opacity:0}
+/* подсветка при наведении */
+.btn{transition:background .15s,border-color .15s,box-shadow .2s,transform .12s}
+.btn:hover:not(:disabled){border-color:var(--acc);box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 45%,transparent),0 0 14px color-mix(in srgb,var(--acc) 30%,transparent);transform:translateY(-1px)}
+.btn:active:not(:disabled){transform:translateY(0) scale(.98);box-shadow:none}
+.tb{transition:background .15s,border-color .15s,box-shadow .2s}
+.tb .ico,.tb .tbemoji{transition:transform .18s cubic-bezier(.2,.9,.3,1.4),filter .18s}
+.tb:hover .ico,.tb:hover .tbemoji{transform:translateY(-2px) scale(1.08);filter:drop-shadow(0 0 6px color-mix(in srgb,var(--acc) 70%,transparent))}
+.tb:hover{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 40%,transparent)}
+.bgcard,.themecard{transition:transform .15s,box-shadow .2s,border-color .15s}
+.bgcard:hover,.themecard:hover{transform:translateY(-2px);box-shadow:0 6px 18px rgba(0,0,0,.35),0 0 0 1px color-mix(in srgb,var(--acc) 50%,transparent)}
+.chip{transition:background .15s,border-color .15s,transform .12s}.chip:hover{transform:translateY(-1px)}
+.tab{transition:background .15s,box-shadow .2s}.tab:hover{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--acc) 60%,transparent)}
+#ctx,.ctxmenu,.dropmenu{animation:menuIn .14s ease-out}
+@keyframes menuIn{from{opacity:0;transform:translateY(-4px) scale(.98)}}
+#toast{animation:toastIn .25s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes toastIn{from{opacity:0;transform:translateY(10px)}}

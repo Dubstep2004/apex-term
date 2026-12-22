@@ -66,9 +66,21 @@ function bgStyle(el, v, scale = 1) {
 function applyPhotoBg() {
   const root = document.documentElement, v = bgHover != null ? bgHover : bgGet('bgPhoto');
   let L = document.getElementById('photoBg');
-  if (!v) { if (L) L.remove(); root.classList.remove('photo'); return; }
-  if (!L) { L = h('div', { id: 'photoBg' }); document.body.prepend(L); }
-  const blur = bgStyle(L, v);
+  const smooth = !document.body.classList.contains('noanim');
+  // плавная смена: старый слой поверх нового растворяется
+  const fadeOld = () => {
+    if (!L || !smooth || !L.style.backgroundImage) return;
+    document.querySelectorAll('.photobg.fadeout').forEach(x => x.remove());
+    const old = L.cloneNode(); old.removeAttribute('id'); old.classList.remove('fadein'); old.style.zIndex = '-1'; L.after(old);
+    requestAnimationFrame(() => requestAnimationFrame(() => old.classList.add('fadeout')));
+    setTimeout(() => old.remove(), 700);
+  };
+  if (!v) { if (L) { fadeOld(); L.remove(); } root.classList.remove('photo'); return; }
+  const fresh = !L;
+  if (!L) { L = h('div', { id: 'photoBg', class: 'photobg' + (smooth ? ' fadein' : '') }); document.body.prepend(L); }
+  const before = L.style.backgroundImage;
+  const blur = bgStyle(L, v), after = L.style.backgroundImage;
+  if (!fresh && before && after !== before) { const nb = after; L.style.backgroundImage = before; fadeOld(); L.style.backgroundImage = nb; }
   L.style.inset = blur ? `-${blur * 2}px` : '0';
   root.classList.add('photo');
   root.dataset.fx = 'glass';
