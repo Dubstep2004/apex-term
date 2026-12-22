@@ -1347,6 +1347,7 @@ if ($('#homeFind')) {
 // если строка мониторинга не помещается — прячем график CPU и сжимаем отступы
 (() => { const st = $('#status'); if (!st || !window.ResizeObserver) return;
   // автомасштаб строки: на широком окне блоки и шрифт крупнее, на узком — мельче (Настройки → Панель)
-  const scale = () => { const w = st.clientWidth || innerWidth; const k = typeof S !== 'undefined' && S && S.settings && S.settings.monAutoScale === false ? 1 : (w >= 1100 ? 1 : w >= 950 ? .88 : .78); st.style.setProperty('--sts', k); };
+  const scale = () => { const w = st.clientWidth || innerWidth; const k = typeof S !== 'undefined' && S && S.settings && S.settings.monAutoScale === false ? 1 : (w >= 1100 ? 1 : w >= 950 ? .88 : .78); st.style.setProperty('--sts', k); const sz = typeof S !== 'undefined' && S && S.settings ? S.settings.monSize || 'B' : 'B'; st.style.setProperty('--stb', { S: .58, A: .84, B: 1, L: 1.15 }[sz] || 1); };
   const fit = () => { scale(); st.classList.remove('tight'); st.classList.add('nat'); const over = st.scrollWidth > st.clientWidth + 1; st.classList.remove('nat'); st.classList.toggle('tight', over); };
+  window.statusFit = fit;
   new ResizeObserver(() => requestAnimationFrame(fit)).observe(st); setInterval(fit, 5000); })();

@@ -14,7 +14,7 @@ const DEF = {
   'term.pasteWarn': true, 'term.highlight': true, 'term.hlWords': '', 'term.scrollback': 10000,
   'term.log': false, 'term.logDir': '', 'term.logName': '{session}_{date}', 'term.logType': 'text',
   'term.localShell': '', 'term.homeDir': '', 'term.usePath': true,
-  'monitoring': true, 'monAutoScale': true, 'ssh.sftpBrowser': true, 'ssh.autoSwitchSftp': false, 'ssh.preserveDates': false, 'ssh.defaultUser': 'root',
+  'monitoring': true, 'monAutoScale': true, 'monSize': 'B', 'ssh.sftpBrowser': true, 'ssh.autoSwitchSftp': false, 'ssh.preserveDates': false, 'ssh.defaultUser': 'root',
   'ssh.keepalive': true, 'ssh.showBanner': true, 'ssh.welcome': true, 'ssh.confirmNewHost': false, 'ssh.agent': 'none',
   'display.theme': 'apex', 'display.accent': '', 'display.style': 'normal', 'display.transparency': 0, 'display.zoom': 1,
   'display.menus': 'both', 'display.toolbarStyle': 'captions', 'display.sidebar': 'left', 'display.tabNumbers': false, 'display.tabClose': true,
@@ -115,6 +115,7 @@ const BUILD = {
     return [
       G('Файлы (SFTP) и мониторинг',
         Row(F('check', 'ssh.sftpBrowser', 'Файловый браузер SFTP'), F('check', 'monitoring', 'Мониторинг сервера (строка внизу)')),
+        F('select', 'monSize', 'Размер строки мониторинга внизу', { options: [['S', 'Компактно'], ['A', 'Вариант A — средний'], ['B', 'Вариант B — крупный (по умолчанию)'], ['L', 'Очень крупный']] }),
         F('check', 'monAutoScale', 'Автомасштаб мониторинга: строка внизу подстраивается под ширину окна, график CPU — под нагрузку'),
         Row(F('check', 'ssh.autoSwitchSftp', 'Открывать файлы сервера сразу после входа'), F('check', 'ssh.preserveDates', 'Сохранять даты файлов при передаче'))),
       G('Настройки SSH',
@@ -268,7 +269,7 @@ $('#setOk').onclick = async () => {
   await saveSettings(patch);
   draft = {};
   $('#dlgSettings').classList.remove('show');
-  applyUI();
+  applyUI(); if (window.statusFit) setTimeout(statusFit, 50);
   for (const t of tabs.values()) if (t.term) {
     t.term.options.fontSize = (t.session && t.session.fontSize) || set().fontSize || 14;
     t.term.options.theme = termTheme(t.session); t.term.options.cursorStyle = set().cursor || 'block'; t.term.options.fontFamily = termFont();
