@@ -147,7 +147,7 @@ const BUILD = {
       grid.append(card);
     });
     return [
-      G('Оформление (50 вариантов)', grid, Hint('★ — классическое оформление APEX. Выбор применяется сразу, «Отмена» вернёт как было.')),
+      G(`Оформление (${THEMES_LIST.length} вариантов)`, grid, Hint('★ — классическое оформление APEX. Выбор применяется сразу, «Отмена» вернёт как было.')),
       G('Цвет и форма',
         Row(F('color', 'display.accent', 'Акцентный цвет', { live: previewTheme }), F('select', 'display.style', 'Форма элементов', { options: [['normal', 'Обычная'], ['round', 'Скруглённая'], ['flat', 'Плоская']], live: previewTheme })),
         Row(F('range', 'display.transparency', 'Прозрачность окна', { min: 0, max: 40, fmt: v => v + '%' }), F('range', 'display.zoom', 'Размер интерфейса', { min: 0.8, max: 2, step: 0.05, fmt: v => Math.round(v * 100) + '%' + (v >= 1.5 ? ' — для 4K' : '') }))),

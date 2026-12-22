@@ -178,6 +178,68 @@
       ui: U('#1b1222', '#22172b', '#2a1d35', '#362644', '#4a3460', '#f7ecff', '#bba6cf', '#ff7518', '#8e44ad', '#3d2a52', { glow: '0 0 10px rgba(255,117,24,.55)' }),
       term: P('#140d1a', '#f3e6ff', '#ff7518', '#3d2a52', ['#140d1a', '#ff4d4d', '#7bd389', '#ff9a3c', '#9b7bff', '#d16bff', '#5fd3d3', '#f3e6ff', '#5a4670', '#ff7070', '#9be7a6', '#ffb366', '#b8a1ff', '#e39bff', '#8ae6e6', '#ffffff']) }
   ];
+
+  // ===== 1.5.29: ещё 30 оформлений (фильтр «Новые») =====
+  {
+    const THEME_U = U, THEME_P = P;
+    const NEW30 = [...(() => { const U = THEME_U, P = THEME_P; return [
+  { id: 'aurora', name: 'APEX Аврора', dark: true, fx: 'glass', bg: 'radial-gradient(circle at 12% 18%,#13c29a 0%,transparent 40%),radial-gradient(circle at 88% 22%,#7c4dff 0%,transparent 42%),radial-gradient(circle at 50% 100%,#00b4d8 0%,transparent 45%),linear-gradient(160deg,#071a24,#0b1030)',
+    ui: U('#0e1b2a', '#132338', '#182c45', '#1f3858', '#2c4c72', '#eaf6ff', '#9fb9d3', '#2ee6b6', '#7c4dff', '#1f4e6b', { glow: '0 0 10px rgba(46,230,182,.55)' }),
+    term: P('#0b1624', '#dff3ff', '#2ee6b6', '#1f4e6b', ['#0b1624','#ff5c8a','#2ee6b6','#ffd166','#5aa9ff','#b388ff','#3ee0f0','#dff3ff','#4b6584','#ff7aa2','#5cf2c8','#ffe08a','#7fbfff','#c8a6ff','#7ff0ff','#ffffff']) },
+  { id: 'graphite', name: 'APEX Графит', dark: true,
+    ui: U('#1f2023', '#27292d', '#2f3136', '#393c42', '#4a4e56', '#ececec', '#a3a7ae', '#ff9a3c', '#e3722a', '#4a3a2a'),
+    term: P('#1b1c1f', '#e4e4e4', '#ff9a3c', '#4a3a2a', ['#1b1c1f','#ef5b5b','#8cc265','#e5c07b','#5fa8ff','#c678dd','#56b6c2','#dcdcdc','#5c6370','#ff7070','#a5d97f','#f0d08a','#7fbaff','#d48ae6','#6fcad6','#ffffff']) },
+  { id: 'ocean', name: 'APEX Океан', dark: true, fx: 'gradient', bg: 'linear-gradient(180deg,#06213a 0%,#08304f 55%,#0a3d5f 100%)',
+    ui: U('#0a2740', '#0d304e', '#113a5c', '#16476f', '#21608f', '#e6f4ff', '#94b8d6', '#29b6f6', '#0288d1', '#14507a'),
+    term: P('#071d31', '#dceeff', '#29b6f6', '#14507a', ['#071d31','#ff6b6b','#4cd99a','#ffd36e','#4fb3ff','#c792ea','#29d3f6','#dceeff','#46627d','#ff8787','#6ee7b0','#ffe08f','#79c6ff','#d8aaff','#6ee3fb','#ffffff']) },
+  { id: 'matrix', name: 'APEX Матрица', dark: true, fx: 'neon', bg: 'linear-gradient(180deg,#000a03,#00140a)',
+    ui: U('#020c06', '#05160c', '#0a2014', '#0f2c1c', '#1b4d2f', '#c8ffd9', '#6fbf8c', '#39ff88', '#00c853', '#0f3d22', { glow: '0 0 9px rgba(57,255,136,.65)' }),
+    term: P('#010a04', '#b9ffcf', '#39ff88', '#0f3d22', ['#010a04','#ff5f5f','#39ff88','#d7ff5f','#5fd7ff','#d787ff','#5fffd7','#b9ffcf','#2e6b45','#ff8787','#6dffaa','#e4ff8a','#87e1ff','#e1a8ff','#87ffe4','#ffffff']) },
+]; })(), ...(() => {
+  const U = THEME_U, P = THEME_P;
+  const hx = h => [1,3,5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const toH = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  const mix = (a, b, p) => { const x = hx(a), y = hx(b); return toH(x.map((v, i) => v + (y[i] - v) * p)); };
+  const mk = (id, name, dark, bg, text, acc, acc2, o = {}) => {
+    const step = dark ? '#ffffff' : '#000000';
+    const ui = U(bg, mix(bg, step, .05), mix(bg, step, .09), mix(bg, step, .14), mix(bg, step, .24), text, mix(text, bg, .38), acc, acc2, mix(bg, acc, .35), o.glow ? { glow: o.glow } : undefined);
+    const tb = o.termBg || mix(bg, dark ? '#000000' : '#ffffff', dark ? .18 : .4);
+    const red = o.red || (dark ? '#ff6b6b' : '#c62828'), grn = o.green || (dark ? '#5fd38d' : '#2e7d32'), yel = o.yellow || (dark ? '#ffd166' : '#a86b00'), blu = o.blue || (dark ? '#6cb6ff' : '#1565c0'), mag = o.mag || (dark ? '#d291ff' : '#8e24aa'), cy = o.cyan || (dark ? '#5ee0e6' : '#00838f');
+    const term = P(tb, o.termFg || text, acc, mix(tb, acc, .35), [tb, red, grn, yel, blu, mag, cy, text, mix(text, tb, .55), mix(red, '#ffffff', .2), mix(grn, '#ffffff', .2), mix(yel, '#ffffff', .2), mix(blu, '#ffffff', .2), mix(mag, '#ffffff', .2), mix(cy, '#ffffff', .2), dark ? '#ffffff' : '#000000']);
+    return { id, name, dark, fx: o.fx, bg: o.bg, ui, term };
+  };
+  return [
+    mk('sakura', 'Цветение', true, '#2a1f2b', '#fbe9f1', '#ff8fb8', '#c2577f', { fx: 'gradient', bg: 'linear-gradient(160deg,#2a1f2b,#3a2236)' }),
+    mk('sunset', 'Закат', true, '#2b1a2e', '#ffeef0', '#ff8a4c', '#e0457b', { fx: 'gradient', bg: 'linear-gradient(180deg,#3b1d3f 0%,#5a2a3a 60%,#7a3b2a 100%)' }),
+    mk('lava', 'Магма', true, '#1a0d0a', '#ffe6dc', '#ff5a1f', '#ffb21a', { fx: 'neon', glow: '0 0 10px rgba(255,90,31,.7)' }),
+    mk('forest', 'Лес', true, '#1c2620', '#e8f2e6', '#7cc576', '#4e8f4b'),
+    mk('desert', 'Пустыня', false, '#f4ead8', '#3b2f1e', '#c27a2c', '#9a5b1a'),
+    mk('ice', 'Лёд', false, '#eef6fb', '#16324a', '#2a9fd6', '#1a6fa8'),
+    mk('midnight', 'Полночь', true, '#12142b', '#e6e8ff', '#7b8cff', '#5059d6'),
+    mk('coffee', 'Капучино', true, '#2a211c', '#f3e6da', '#d29a5c', '#a3703c'),
+    mk('lavender', 'Лаванда', false, '#f3effa', '#2e2540', '#8a63d2', '#6a45b0'),
+    mk('mint', 'Мятный день', false, '#edf8f3', '#173a2c', '#1fae7a', '#148a60'),
+    mk('cyberpunk', 'Неон-город', true, '#0f0b1a', '#fff6b0', '#fcee0a', '#ff2a8a', { fx: 'neon', glow: '0 0 9px rgba(252,238,10,.6)', termFg: '#fff6c8' }),
+    mk('amber', 'Ретро-терминал', true, '#140d02', '#ffb347', '#ffb000', '#cc7a00', { termFg: '#ffb347', green: '#ffcc66', blue: '#ffa94d', cyan: '#ffd28a' }),
+    mk('cosmos', 'Космос', true, '#0d0b22', '#ece9ff', '#9d7bff', '#4fc3f7', { fx: 'glass', bg: 'radial-gradient(circle at 20% 20%,#5b3cc4 0%,transparent 40%),radial-gradient(circle at 80% 70%,#1e88e5 0%,transparent 40%),radial-gradient(circle at 60% 10%,#ff6ec7 0%,transparent 25%),linear-gradient(135deg,#0b0820,#060414)' }),
+    mk('emerald', 'Изумруд', true, '#0b2019', '#e3fff4', '#2ee59d', '#10b981', { fx: 'glass', bg: 'radial-gradient(circle at 15% 25%,#10b981 0%,transparent 45%),radial-gradient(circle at 85% 80%,#0ea5e9 0%,transparent 40%),linear-gradient(135deg,#06281e,#041611)' }),
+    mk('ruby', 'Рубин', true, '#220c12', '#ffe8ee', '#ff3d6e', '#c2185b'),
+    mk('sunny', 'Солнце', false, '#fff8e6', '#3a2a00', '#f59e0b', '#d97706'),
+    mk('paper', 'Бумага', false, '#f5efe3', '#2b2622', '#7a5c3a', '#5e4428', { termBg: '#fbf7ef' }),
+    mk('steel', 'Сталь', true, '#263038', '#e6edf3', '#7fb2d9', '#4f86b0'),
+    mk('pinkneon', 'Розовый неон', true, '#1a0b1d', '#ffe6fb', '#ff4fd8', '#9b5cff', { fx: 'neon', glow: '0 0 10px rgba(255,79,216,.7)' }),
+    mk('northsea', 'Северное море', true, '#10262b', '#e1f7f6', '#36c5bd', '#1f8f8a'),
+    mk('volcano', 'Вулкан', true, '#1c0f0f', '#ffe9e1', '#ff6a3d', '#ffa23d', { fx: 'gradient', bg: 'linear-gradient(180deg,#120808 0%,#2a1010 55%,#4a1a0c 100%)' }),
+    mk('arctic', 'Полярный день', false, '#f7fbff', '#10243a', '#3b82f6', '#1d4ed8'),
+    mk('tokyo', 'Ночной Токио', true, '#1a1b26', '#c0caf5', '#7aa2f7', '#bb9af7', { red: '#f7768e', green: '#9ece6a', yellow: '#e0af68', blue: '#7aa2f7', mag: '#bb9af7', cyan: '#7dcfff' }),
+    mk('mono', 'Монохром', true, '#111111', '#f2f2f2', '#ffffff', '#bbbbbb', { red: '#dddddd', green: '#ffffff', yellow: '#cccccc', blue: '#eeeeee', mag: '#bbbbbb', cyan: '#e5e5e5' }),
+    mk('gold', 'Чёрное золото', true, '#121010', '#f6ecd6', '#d4af37', '#a8862a', { glow: '0 0 8px rgba(212,175,55,.5)' }),
+    mk('berry', 'Ягода', true, '#231428', '#f7e8ff', '#c56cf0', '#ff5e8a', { fx: 'gradient', bg: 'linear-gradient(160deg,#231428,#33183a)' }),
+  ];
+})()];
+    NEW30.forEach(t => { t.isNew = true; delete t.custom; t.id = 'n-' + t.id; });
+    window.THEMES_LIST.push(...NEW30);
+  }
   window.THEME_U = U; window.THEME_P = P;
   window.registerThemes = function (list) {
     window.THEMES_LIST = window.THEMES_LIST.filter(t => !t.custom).concat(list || []);

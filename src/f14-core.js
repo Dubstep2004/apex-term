@@ -207,6 +207,7 @@ const HK = [
   ['lock', 'Заблокировать программу', 'Ctrl+Alt+L', () => lockNow()],
   ['screenshot', 'Скриншот терминала', 'Ctrl+Shift+S', () => termShot(tabs.get(activeId))],
   ['privacy', 'Режим скрытия IP', 'Ctrl+Shift+H', () => setPrivacy(!isPrivacy())],
+  ['stream', 'Показ экрана (скрыть IP, логины и пароли)', 'Ctrl+Shift+O', () => window.setStream && setStream(!document.documentElement.classList.contains('stream'))],
   ['vault', 'Сейф паролей', 'Ctrl+Shift+P', () => openVault()],
   ['explain', 'Объяснить команду', 'Ctrl+Shift+E', () => { const t = tabs.get(activeId); toolExplain(t && t.term && t.term.hasSelection() ? t.term.getSelection().trim() : ''); }],
   ['tunnels', 'SSH-туннели', 'Ctrl+Shift+U', () => openTunnels()],
@@ -504,7 +505,7 @@ const _buildDisplay14 = BUILD.display;
 BUILD.display = async function () {
   const orig = await _buildDisplay14();
   const cur = getD('display.theme');
-  const FILTERS = [['all', 'Все'], ['dark', 'Тёмные'], ['light', 'Светлые'], ['glass', 'Стекло'], ['neon', 'Неон'], ['gradient', 'Градиент'], ['season', 'Сезонные'], ['my', 'Мои']];
+  const FILTERS = [['all', 'Все'], ['new', '🆕 Новые'], ['dark', 'Тёмные'], ['light', 'Светлые'], ['glass', 'Стекло'], ['neon', 'Неон'], ['gradient', 'Градиент'], ['season', 'Сезонные'], ['my', 'Мои']];
   let flt = BUILD.display.flt || 'all';
   const grid = h('div', { class: 'themegrid' });
   const card = t => {
@@ -519,14 +520,14 @@ BUILD.display = async function () {
   };
   const fill = () => {
     grid.innerHTML = '';
-    const ok = t => flt === 'all' || (flt === 'dark' && t.dark) || (flt === 'light' && !t.dark) || (flt === 'season' && t.season) || (flt === 'my' && t.custom) || t.fx === flt;
+    const ok = t => flt === 'all' || (flt === 'dark' && t.dark) || (flt === 'light' && !t.dark) || (flt === 'season' && t.season) || (flt === 'my' && t.custom) || (flt === 'new' && t.isNew) || t.fx === flt;
     const list = THEMES_LIST.filter(ok);
     if (flt === 'my') grid.append(h('button', { type: 'button', class: 'themecard newtheme', onclick: () => themeEditor() }, h('div', { class: 'tprev' }, '＋'), h('span', { class: 'tname' }, 'Создать своё')));
     list.forEach(t => grid.append(card(t)));
     if (!list.length && flt !== 'my') grid.append(h('div', { class: 'hint' }, 'Нет оформлений в этой группе'));
     if (window.i18nApply) i18nApply(grid);
   };
-  const chips = h('div', { class: 'chips' }, FILTERS.map(([k, l]) => h('button', { type: 'button', class: 'chip' + (k === flt ? ' sel' : ''), onclick: e => { flt = BUILD.display.flt = k; $$('.chips .chip').forEach(x => x.classList.toggle('sel', x === e.currentTarget)); fill(); } }, l, h('small', {}, ' ' + (k === 'all' ? THEMES_LIST.length : THEMES_LIST.filter(t => k === 'dark' ? t.dark : k === 'light' ? !t.dark : k === 'season' ? t.season : k === 'my' ? t.custom : t.fx === k).length)))));
+  const chips = h('div', { class: 'chips' }, FILTERS.map(([k, l]) => h('button', { type: 'button', class: 'chip' + (k === flt ? ' sel' : ''), onclick: e => { flt = BUILD.display.flt = k; $$('.chips .chip').forEach(x => x.classList.toggle('sel', x === e.currentTarget)); fill(); } }, l, h('small', {}, ' ' + (k === 'all' ? THEMES_LIST.length : THEMES_LIST.filter(t => k === 'dark' ? t.dark : k === 'light' ? !t.dark : k === 'season' ? t.season : k === 'my' ? t.custom : k === 'new' ? t.isNew : t.fx === k).length)))));
   fill();
   return [
     G(`Оформление (${THEMES_LIST.length} вариантов)`, chips, grid,

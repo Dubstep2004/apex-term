@@ -196,7 +196,7 @@ function setStream(on) {
     try { renderTree(); renderRecent(); } catch { }
     maskTree(document.body);
     mo.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['title'] });
-    document.body.append(h('div', { id: 'streamBadge', title: 'Нажмите, чтобы выключить (Ctrl+Shift+H)', onclick: () => setStream(false) }, '📺 Показ экрана — IP, логины и пароли скрыты'));
+    document.body.append(h('div', { id: 'streamBadge', title: 'Нажмите, чтобы выключить (Ctrl+Shift+O)', onclick: () => setStream(false) }, '📺 Показ экрана — IP, логины и пароли скрыты'));
     toast('📺 Режим «Показ экрана» включён: IP-адреса заменены на •.•.•.•, логины и пароли скрыты. Новый вывод в терминале тоже без IP. Строки, выведенные раньше, очистите: Ctrl+L', 7000);
   } else {
     mo.disconnect();
@@ -216,9 +216,8 @@ if (typeof highlightKeywords === 'function') {
 // своя кнопка на панели и горячая клавиша
 (() => {
   const tb = $('#tbFull'); if (!tb) return;
-  const b = h('button', { class: 'tb', id: 'tbStream', title: 'Показ экрана: скрыть IP, логины и пароли для стрима или скриншота (Ctrl+Shift+H)', onclick: () => setStream(!streamOn) }, h('i', { class: 'ico tbemoji' }, '📺'), h('span', {}, 'Показ'));
+  const b = h('button', { class: 'tb', id: 'tbStream', title: 'Показ экрана: скрыть IP, логины и пароли для стрима или скриншота (Ctrl+Shift+O)', onclick: () => setStream(!streamOn) }, h('i', { class: 'ico tbemoji' }, '📺'), h('span', {}, 'Показ'));
   tb.after(b);
-  document.addEventListener('keydown', e => { if (e.ctrlKey && e.shiftKey && (e.key === 'H' || e.key === 'h' || e.code === 'KeyH')) { e.preventDefault(); setStream(!streamOn); } }, true);
   try { if (localStorage.getItem('apex-stream')) setTimeout(() => setStream(true), 1500); } catch { }
 })();
 
