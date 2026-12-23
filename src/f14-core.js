@@ -36,7 +36,7 @@ async function iconPicker(title, cur, forFolder) {
   CUSTOM_ICONS = await api.iconsList();
   return new Promise(res => {
     let picked = cur || '';
-    const grid = h('div', {}), done = v => { d.remove(); res(v); };
+    const grid = h('div', {}), done = v => { d.remove(); if (v) { const r = [v, ...(set().iconRecent || []).filter(x => x !== v)].slice(0, 16); saveSettings({ iconRecent: r }).catch(() => { }); } res(v); };
     const cell = spec => { const c = h('button', { type: 'button', class: 'icell' + (spec === cur ? ' sel' : ''), title: spec || 'по умолчанию', onclick: () => done(spec) }, spec ? iconEl(spec) : h('span', { class: 'dim small' }, 'обычный')); return c; };
     const sec = (t, items) => h('div', {}, h('div', { class: 'igroup' }, t), h('div', { class: 'igrid' }, items));
     const custom = () => sec('Свои значки', [...CUSTOM_ICONS.map(x => { const c = cell('c:' + x.id); c.oncontextmenu = async e => { e.preventDefault(); if (confirm('Удалить этот значок?')) { CUSTOM_ICONS = await api.iconsRemove(x.id); render(); } }; return c; }),
@@ -46,6 +46,8 @@ async function iconPicker(title, cur, forFolder) {
       const fold = [cell(''), ...FOLDER_COLORS.map(c => cell('f:' + c[0])), ...EMBLEMS.slice(0, 40).map(e => cell('f:white:' + e))];
       const mons = EMBLEMS.map(e => cell('m:' + e));
       const plain = [...BUILTIN_ICONS.map(n => cell('i:' + n)), ...EMBLEMS.map(e => cell('e:' + e))];
+      const rec = (set().iconRecent || []).filter(v => forFolder ? /^(f:|e:|i:|c:)/.test(v) : true).slice(0, 16);
+      if (rec.length) grid.append(sec('🕘 Недавние', rec.map(v => cell(v))));
       if (forFolder) grid.append(sec('Папки', fold), sec('Значки', plain), custom());
       else grid.append(sec('Компьютеры', [cell(''), ...mons]), sec('Значки', plain), sec('Папки', fold.slice(1)), custom());
       if (window.i18nApply) i18nApply(grid);

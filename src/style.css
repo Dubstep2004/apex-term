@@ -1159,3 +1159,7 @@ html.noblur[data-fx=glass] #menubar,html.noblur[data-fx=glass] #toolbar,html.nob
 #treeSort .sortbox{width:100%}#treeSort .sortsel{flex:1;min-width:0}
 th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--acc)}
 th.sortable.sorted::after{content:' ' attr(data-dir);font-size:10px}
+.panesort{padding:4px 6px 2px;border-bottom:1px solid var(--line)}
+.panesort .sortbox{width:100%}.panesort .sortsel{flex:1;min-width:0}
+#recentTitle{display:flex;align-items:center;gap:10px}#recentTitle .sortbox{margin-left:auto;font-weight:400}
+table.p14t th.sortable{white-space:nowrap}

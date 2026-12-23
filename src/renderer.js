@@ -1,5 +1,7 @@
 // APEX Term — интерфейс
 'use strict';
+// 1.5.48: append(…, null) у браузера дописывает слово «null» — пустые значения просто пропускаем
+for (const P of [Element.prototype, DocumentFragment.prototype]) for (const m of ['append', 'prepend', 'replaceChildren', 'after', 'before']) { const o = P[m]; if (o) P[m] = function (...a) { return o.apply(this, a.filter(x => x != null && x !== false)); }; }
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 function h(tag, attrs = {}, ...kids) {
@@ -451,8 +453,9 @@ function renderRecent() {
     list = S.sessions.filter(s => [s.name, s.host, s.url, s.folder, s.note].join(' ').toLowerCase().includes(q)).slice(0, 12);
     if (title) title.textContent = list.length ? 'Найдено' : 'Ничего не найдено';
   } else {
-    list = (set().recent || []).map(id => S.sessions.find(s => s.id === id)).filter(Boolean).slice(0, 6);
-    if (title) title.textContent = 'Недавние сессии';
+    const st = set().stats || {}, freq = sortGet('home', 'recent') === 'freq' ? S.sessions.filter(s => (st[s.id] || {}).n).sort((a, b) => st[b.id].n - st[a.id].n).slice(0, 6) : [];
+    list = freq.length ? freq : (set().recent || []).map(id => S.sessions.find(s => s.id === id)).filter(Boolean).slice(0, 6);
+    if (title) title.textContent = freq.length ? 'Частые сессии' : 'Недавние сессии';
     if (!list.length) box.append(h('div', { class: 'hint' }, 'Пока пусто. Создайте сессию или импортируйте из MobaXterm.'));
   }
   for (const s of list) {

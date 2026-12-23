@@ -510,10 +510,13 @@
     const list = h('div', { class: 'cmdklist' });
     let res = [], sel = 0;
     const close = () => { d.remove(); };
-    const run = (k, alt) => { const it = res[k]; if (!it) return; close(); (alt && it.alt ? it.alt : it.go)(); };
+    const use = (() => { try { return { ...(set().cmdkUse || {}) }; } catch { return {}; } })();
+    const keyOf = it => it.ic + it.t;
+    const run = (k, alt) => { const it = res[k]; if (!it) return; close(); use[keyOf(it)] = (use[keyOf(it)] || 0) + 1; const top = Object.entries(use).sort((a, b) => b[1] - a[1]).slice(0, 200); saveSettings({ cmdkUse: Object.fromEntries(top) }).catch(() => { }); (alt && it.alt ? it.alt : it.go)(); };
     const render = () => {
       const q = norm(inp.value.trim());
-      res = all.map(it => ({ it, s: score(it, q) })).filter(x => x.s > 0).sort((a, b) => b.s - a.s).slice(0, 40).map(x => x.it);
+      // 1.5.48: то, что открываешь чаще, поднимается выше
+      res = all.map(it => ({ it, s: score(it, q) })).filter(x => x.s > 0).map(x => ({ ...x, s: x.s + Math.min(40, (use[keyOf(x.it)] || 0) * 6) })).sort((a, b) => b.s - a.s).slice(0, 40).map(x => x.it);
       if (!q) res = res.filter(x => x.ic !== '🎨' && x.ic !== '🖼' && x.ic !== '⌨').slice(0, 12);
       sel = Math.min(sel, Math.max(0, res.length - 1));
       list.replaceChildren(...(res.length ? res.map((it, k) => h('div', { class: 'cmdkrow' + (k === sel ? ' sel' : ''), onmouseenter: () => { sel = k; list.querySelectorAll('.cmdkrow').forEach((r, j) => r.classList.toggle('sel', j === sel)); }, onclick: e => run(k, e.ctrlKey) },
