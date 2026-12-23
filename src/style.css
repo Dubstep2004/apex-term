@@ -1136,3 +1136,11 @@ html.noblur[data-fx=glass] #menubar,html.noblur[data-fx=glass] #toolbar,html.nob
 .vpnbadge.warn{background:color-mix(in srgb,#f0b429 14%,transparent);border-color:color-mix(in srgb,#f0b429 45%,transparent);color:#f0b429}
 .vpnbadge.bad{background:color-mix(in srgb,#ff5c5c 14%,transparent);border-color:color-mix(in srgb,#ff5c5c 45%,transparent);color:#ff7b7b}
 .vpnbest{margin-bottom:4px;opacity:.92}
+/* 1.5.45: у вкладки с длинным названием крестик не уезжает за край — название сокращается «…» */
+.tab .tn{min-width:0;flex:0 1 auto}
+.tab .tc,.tab .sd,.tab .ico,.tab .tnum{flex:none}
+.tab .tc{font-size:13px;line-height:16px}
+/* крестик всегда есть у активной вкладки и при наведении — даже если кнопки закрытия выключены или вкладка закреплена */
+.notabclose .tab.active .tc,.notabclose .tab:hover .tc,.tab.pinned.active .tc,.tab.pinned:hover .tc{display:inline-block}
+.tab .tc{opacity:.85}
+.tab.active .tc{opacity:1}
