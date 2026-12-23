@@ -1049,7 +1049,6 @@ html.lite .photobg{filter:none!important}
 .rcbar .small{opacity:.8}.rcico{font-size:18px;animation:spin 1.6s linear infinite}
 .rcnow{background:#f0a04b!important;color:#111!important;border-color:#f0a04b!important}
 @keyframes spin{to{transform:rotate(360deg)}}
-.view{position:relative}
 /* восстановление после сбоя */
 .crashlist{border:1px solid var(--line);border-radius:6px;margin:8px 0}
 .crashrow{display:flex;gap:10px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--line)}
