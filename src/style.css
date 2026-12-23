@@ -1092,3 +1092,24 @@ html.noblur[data-fx=glass] #menubar,html.noblur[data-fx=glass] #toolbar,html.nob
 .xterm .xterm-viewport{background-color:transparent!important}
 [data-fx=glass] #splitter{background:color-mix(in srgb,var(--bg2) 55%,transparent)}html.noblur[data-fx=glass] #splitter{background:color-mix(in srgb,var(--bg2) 82%,transparent)}
 .termwrap{overflow:hidden}
+/* 1.5.42: подсказки статус-бара всегда плотные, в цветах оформления */
+#sttip,[data-fx] #sttip,html.photo #sttip{background:var(--bg2)!important;color:var(--text)!important;border-color:var(--line)!important;opacity:1!important;backdrop-filter:none!important;max-width:min(900px,96vw)}
+/* 1.5.42: подсветка ошибок в терминале */
+.errdeco{pointer-events:none;box-sizing:border-box}
+.errdeco.err{background:rgba(255,70,70,.17);box-shadow:-4px 0 0 #ff4d4d}
+.errdeco.warn{background:rgba(255,194,61,.14);box-shadow:-4px 0 0 #ffc23d}
+.errdeco.flash{animation:errFlash 1.2s ease-out}
+@keyframes errFlash{0%{background:rgba(255,255,255,.35)}100%{}}
+.errbadge{position:absolute;top:8px;right:22px;z-index:6;display:flex;gap:8px;padding:3px 9px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);font:12px/18px system-ui,sans-serif;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35);user-select:none}
+.errbadge[hidden]{display:none}
+.errbadge .e{color:#ff5c5c;font-weight:600}.errbadge .w{color:#f0b429;font-weight:600}
+.errbadge:hover{border-color:var(--acc)}
+/* 1.5.42: проверка перед обновлением */
+.pcklist{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.pck{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;border-radius:5px;background:var(--bg3);border:1px solid var(--line)}
+.pck>b{width:16px;text-align:center;flex:none}
+.pck.ok>b{color:#3ddc84}.pck.warn>b{color:#f0b429}.pck.bad>b{color:#ff5c5c}.pck.run>b{opacity:.7}
+.pck.bad{border-color:rgba(255,92,92,.55)}.pck.warn{border-color:rgba(240,180,41,.45)}
+/* 1.5.42: лёгкий режим в мастере */
+.wizlite{display:flex;gap:14px;align-items:center;padding:12px 14px;margin:6px 0 12px;border-radius:8px;background:color-mix(in srgb,var(--acc) 12%,var(--bg3));border:1px solid color-mix(in srgb,var(--acc) 40%,var(--line))}
+.wizlite-t{flex:1}.wizlite-t b{display:block;margin-bottom:3px}

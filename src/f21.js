@@ -210,14 +210,22 @@
 
   // ============ 39: автоблокировка по умолчанию ============
   whenReady(async () => {
-    if (CHILD || set().mig1537) return;
-    const patch = { mig1537: true };
+    if (CHILD) return;
+    // 1.5.42: подсветка ошибок включена у всех; лёгкий режим — только у новых пользователей
+    if (set().mig1537) {
+      if (!set().mig1542) { const tm = sub('term'); await saveSettings({ mig1542: true, ...(tm.errHi === undefined ? { term: { ...tm, errHi: true } } : {}) }); }
+      return;
+    }
+    const patch = { mig1537: true, mig1542: true };
+    { const tm = sub('term'); if (tm.errHi === undefined) patch.term = { ...tm, errHi: true }; }
     if (set().autoLock === undefined) patch.autoLock = 10;
     const sec = set().security || {};
     if (sec.lockWithWindows === undefined) patch.security = { ...sec, lockWithWindows: true };
     // мастер первого запуска — только для новых пользователей
-    if (S.sessions.length || set().lastOpen || set().display) patch.onboarded = true;
+    const isNew = !(S.sessions.length || set().lastOpen || set().display);
+    if (!isNew) patch.onboarded = true;
     await saveSettings(patch);
+    if (isNew && !sub('display').lite) await setLite(true, true);
     if (typeof armAutoLock === 'function') armAutoLock();
   });
   if (BUILD.security) {
@@ -234,13 +242,13 @@
 
   // ============ 27 + 26: лёгкий режим и память ============
   const LITE_KEYS = { animations: false, anim: 'off', bgKind: 'photo', bgQuality: '720', bgBlur: 0, liveHome: false };
-  async function setLite(on) {
+  async function setLite(on, quiet) {
     const d = { ...(set().display || {}) };
     if (on) { d.liteSnap = {}; for (const k of Object.keys(LITE_KEYS)) d.liteSnap[k] = d[k]; Object.assign(d, LITE_KEYS); d.lite = true; }
     else { const s0 = d.liteSnap || {}; for (const k of Object.keys(LITE_KEYS)) { if (s0[k] === undefined) delete d[k]; else d[k] = s0[k]; } delete d.liteSnap; d.lite = false; }
     await saveSettings({ display: d });
     applyUI(); if (window.applyPhotoBg) applyPhotoBg(); if (typeof liveHome === 'function') liveHome();
-    toast(on ? '🪶 Лёгкий режим включён' : 'Лёгкий режим выключен — всё вернулось как было');
+    if (!quiet) toast(on ? '🪶 Лёгкий режим включён' : 'Лёгкий режим выключен — всё вернулось как было');
   }
   window.setLite = setLite;
   const applyLite = () => document.documentElement.classList.toggle('lite', !!sub('display').lite);
@@ -446,7 +454,12 @@
         h('p', { class: 'dim small' }, `Сейчас серверов: ${S.sessions.length}`));
       if (i === 4) body.replaceChildren(h('h3', {}, 'Сейф для паролей'), h('p', { class: 'small' }, 'Пароли от серверов шифруются (AES-256 + шифрование Windows). Можно задать мастер-пароль и входить по Windows Hello — PIN, отпечаток или лицо.'),
         h('div', { class: 'wizrow' }, h('button', { class: 'btn', onclick: () => { finish(); openSettings('security'); } }, '🔒 Настроить защиту'), h('span', { class: 'dim small' }, S.hasMaster ? '✓ Мастер-пароль уже задан' : 'Можно и потом: Настройки → Защита')));
-      if (i === 5) body.replaceChildren(h('h3', {}, '🎉 Готово!'), h('ul', { class: 'wiztips' },
+      if (i === 5) body.replaceChildren(h('h3', {}, '🎉 Готово!'),
+        disp.lite ? h('div', { class: 'wizlite' }, h('div', { class: 'wizlite-t' }, h('b', {}, '🪶 Включён лёгкий режим'), h('div', { class: 'small dim' }, 'Программа работает быстрее: без анимаций, живого видео и размытия. Фоны и анимации можно включить в любой момент.')),
+          h('button', { class: 'btn ok', onclick: async () => { await setLite(false, true); draw(); toast('✨ Красота включена: анимации, видеофоны, стекло'); } }, '✨ Включить красоту'))
+          : h('div', { class: 'wizlite on' }, h('div', { class: 'wizlite-t' }, h('b', {}, '✨ Красота включена'), h('div', { class: 'small dim' }, 'Если программа будет тормозить — включи лёгкий режим.')),
+          h('button', { class: 'btn', onclick: async () => { await setLite(true, true); draw(); } }, '🪶 Лёгкий режим')),
+        h('ul', { class: 'wiztips' },
         h('li', {}, h('b', {}, 'Ctrl+K'), ' — поиск по всему: серверы, инструменты, настройки, фоны, команды'),
         h('li', {}, h('b', {}, 'Ctrl+Shift+T'), ' — новая сессия, ', h('b', {}, 'Ctrl+Shift+L'), ' — локальный терминал'),
         h('li', {}, 'Правый клик по вкладке → «Открыть в новом окне»'),

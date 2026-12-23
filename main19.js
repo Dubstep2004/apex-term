@@ -46,5 +46,56 @@ function init(ctx) {
     try { const kb = app.getAppMetrics().reduce((s, m) => s + ((m.memory && m.memory.workingSetSize) || 0), 0); return { ok: true, mb: Math.round(kb / 1024) }; }
     catch { return { ok: false }; }
   });
+
+  // 1.5.42: проверка перед обновлением — место на диске, версия Windows, антивирус, файлы «Открыть на ПК», права, доступ к GitHub
+  ipcMain.handle('upd:precheck', async (_e, info) => {
+    const fs = require('fs'), os = require('os'), { net } = require('electron');
+    const size = Math.max(0, +(info && info.size) || 0), url = String((info && info.url) || '');
+    const out = [];
+    const GB = b => (b / 1073741824).toFixed(b < 10737418240 ? 1 : 0).replace('.', ',') + ' ГБ', MBs = b => b >= 1073741824 ? GB(b) : Math.round(b / 1048576) + ' МБ';
+    // место: установщик в папке userData/updates + распаковка в папку программы
+    try {
+      const need = Math.max(size * 3, 400 * 1048576);
+      const tmp = await fs.promises.statfs(app.getPath('userData'));
+      const free = tmp.bavail * tmp.bsize;
+      out.push({ id: 'disk', st: free < need ? 'bad' : 'ok', text: free < need ? `Мало места на диске: свободно ${GB(free)}, нужно ${MBs(need)}` : `Место на диске: свободно ${GB(free)}, нужно ${MBs(need)}`, fix: free < need ? 'Освободи место (Корзина, папка «Загрузки», Очистка диска) и нажми «Проверить снова»' : '' });
+    } catch { out.push({ id: 'disk', st: 'ok', text: 'Место на диске: не удалось узнать, пропускаю' }); }
+    // версия Windows: Electron 33 работает на Windows 10 и 11
+    if (process.platform === 'win32') {
+      const [maj, , build] = os.release().split('.').map(Number);
+      const okWin = maj >= 10;
+      const name = !okWin ? `Windows ${os.release()}` : (build >= 22000 ? 'Windows 11' : 'Windows 10') + ` (сборка ${build})`;
+      out.push({ id: 'os', st: okWin ? 'ok' : 'bad', text: okWin ? `Версия Windows: ${name} — подходит` : `${name} не поддерживается — нужна Windows 10 или 11`, fix: okWin ? '' : 'Новая версия на этой Windows не запустится — оставайся на текущей' });
+    } else out.push({ id: 'os', st: 'ok', text: `Система: ${os.type()} ${os.release()}` });
+    // антивирус (Центр безопасности Windows)
+    if (process.platform === 'win32') {
+      const names = await new Promise(res => {
+        try {
+          require('child_process').execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct | Select-Object -ExpandProperty displayName'],
+            { timeout: 5000, windowsHide: true }, (err, so) => res(err ? null : String(so || '').split(/\r?\n/).map(x => x.trim()).filter(Boolean)));
+        } catch { res(null); }
+      });
+      const other = (names || []).filter(n => !/defender|защитник/i.test(n));
+      out.push({ id: 'av', st: other.length ? 'warn' : 'ok', text: names == null ? 'Антивирус: не удалось узнать' : other.length ? `Антивирус: ${other.join(', ')} — может задержать установщик` : `Антивирус: ${names[0] || 'Защитник Windows'} — не мешает`, fix: other.length ? 'Если установка не начнётся — разреши файл APEX-Term-Setup в антивирусе' : '' });
+    }
+    // файлы, открытые через «Открыть на ПК»
+    const edits = ctx.openEdits ? ctx.openEdits() : 0;
+    out.push({ id: 'edits', st: edits ? 'warn' : 'ok', text: edits ? `Открыто файлов через «Открыть на ПК»: ${edits}` : 'Файлы «Открыть на ПК»: открытых нет', fix: edits ? 'Сохрани их в редакторе и дождись «Загружено на сервер» — после перезапуска изменения уже не отправятся' : '' });
+    // права: можно ли писать в TEMP и в папку программы
+    try {
+      const t = path.join(app.getPath('temp'), `apex-wr-${process.pid}.tmp`); fs.writeFileSync(t, '1'); fs.unlinkSync(t);
+      let instOk = true; try { fs.accessSync(path.dirname(process.execPath), fs.constants.W_OK); } catch { instOk = false; }
+      out.push({ id: 'perm', st: instOk ? 'ok' : 'warn', text: instOk ? 'Права: можно записывать в папку программы' : 'Права: папка программы только для администратора', fix: instOk ? '' : 'Windows спросит разрешение администратора — нажми «Да»' });
+    } catch { out.push({ id: 'perm', st: 'bad', text: 'Права: нельзя записать во временную папку', fix: 'Проверь, что диск не переполнен и папка TEMP доступна' }); }
+    // доступ к GitHub
+    if (/^https:\/\//.test(url)) {
+      const ok = await new Promise(res => {
+        const to = setTimeout(() => res(false), 8000);
+        net.fetch(url, { method: 'HEAD', redirect: 'follow' }).then(r => { clearTimeout(to); res(r.ok || r.status === 302); }).catch(() => { clearTimeout(to); res(false); });
+      });
+      out.push({ id: 'net', st: ok ? 'ok' : 'warn', text: ok ? 'GitHub: доступен' : 'GitHub: не отвечает', fix: ok ? '' : 'Проверь интернет или VPN — без этого установщик не скачается' });
+    }
+    return { ok: true, items: out };
+  });
 }
 module.exports = { init };

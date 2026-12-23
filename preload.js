@@ -92,6 +92,7 @@ contextBridge.exposeInMainWorld('api', {
   portCheck: inv('tool:port'),
   checkUpdate: inv('update:check'),
   installUpdate: inv('update:install'),
+  updPrecheck: inv('upd:precheck'),
   onUpdProgress: on('update:progress'),
   openUrl: inv('open:url'),
   onMinimize: on('win:minimize'),

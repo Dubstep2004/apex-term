@@ -16,6 +16,22 @@ test('обновления 1.5.17: сравнение версий и зерка
   assert(/'MZ'/.test(m14), 'проверка, что это программа Windows');
 });
 test('сейф без пароля: ключ не уходит в окно и в экспорт', () => { const m = fs.readFileSync(path.join(root, 'main.js'), 'utf8'); assert(/PRIVATE_SETTINGS = \[[^\]]*'autoVault'/.test(m)); assert(/const \{ hello, syncPw, autoVault,/.test(m)); assert(/delete store\.settings\.autoVault; masterKey = null/.test(m)); });
+test('1.5.42: подсказка диска — только настоящие диски, служебное одной строкой', () => {
+  const src = fs.readFileSync(path.join(root, 'src/renderer.js'), 'utf8');
+  const fn = new Function(src.match(/function diskTip[\s\S]*?\n}\n/)[0] + 'return diskTip;')();
+  const out = fn('Filesystem Size Used Avail Use% Mounted on\ntmpfs 197M 1.3M 196M 1% /run\n/dev/vda2 30G 5.6G 23G 20% /\ntmpfs 984M 0 984M 0% /dev/shm\noverlay 30G 5.6G 23G 20% /var/lib/docker/rootfs/overlayfs/abc\n/dev/sdb1 100G 95G 5G 95% /mnt/b');
+  assert(/^Диски сервера:/.test(out) && /20%/.test(out) && /⚠ мало места/.test(out));
+  assert(!/tmpfs\s+197M|overlayfs/.test(out), 'служебное не скрыто');
+  assert(/Скрыто: 2 служебных \(tmpfs\) · 1 слой Docker/.test(out));
+});
+test('1.5.42: подсветка ошибок — красное, жёлтое и исключения', () => {
+  const src = fs.readFileSync(path.join(root, 'src/f22.js'), 'utf8');
+  const RED = eval(src.match(/const RED = (\/.*\/i);/)[1]), YEL = eval(src.match(/const YEL = (\/.*\/i);/)[1]), NOT = eval(src.match(/const NOT = (\/.*\/i);/)[1]);
+  for (const l of ['E: Unable to locate package foo', 'Permission denied (publickey).', 'Traceback (most recent call last):', 'bash: htop: command not found', 'npm ERR! failed']) assert(RED.test(l) && !NOT.test(l), l);
+  for (const l of ['W: Some index files failed', 'npm WARN deprecated x']) assert(YEL.test(l), l);
+  for (const l of ['0 errors, 0 warnings', 'build finished with no errors']) assert(NOT.test(l), l);
+  assert(!RED.test('Reading package lists... Done') && !YEL.test('total 48'));
+});
 test('фоны: шифрование .apexbg — расшифровка и защита от подмены', () => {
   const Module = require('module'); const orig = Module._load;
   Module._load = function (req) { if (req === 'electron') return {}; return orig.apply(this, arguments); };
@@ -85,7 +101,7 @@ console.log('Перевод и история версий');
 
 console.log('Окно программы');
 {
-  const files = ['renderer.js', 'settings-ui.js', 'tools-ui.js', 'f14-server.js', 'f14-core.js', 'f15-term.js', 'f15-ui.js', 'f15-vps.js', 'f15-fun.js', 'f19-bg.js', 'f20-anim.js', 'f21.js'].map(f => path.join(root, 'src', f));
+  const files = ['renderer.js', 'settings-ui.js', 'tools-ui.js', 'f14-server.js', 'f14-core.js', 'f15-term.js', 'f15-ui.js', 'f15-vps.js', 'f15-fun.js', 'f19-bg.js', 'f20-anim.js', 'f21.js', 'f22.js'].map(f => path.join(root, 'src', f));
   test('скрипты окна: нет повторных объявлений (иначе окно не запустится)', () => {
     const seen = {};
     for (const f of files) { const s = fs.readFileSync(f, 'utf8'); for (const m of s.matchAll(/^(?:(?:async\s+)?function\s*\*?\s*([\w$]+)|(?:const|let|class)\s+([\w$]+))/gm)) (seen[m[1] || m[2]] = seen[m[1] || m[2]] || []).push((m[1] ? 'fn ' : 'lex ') + path.basename(f)); }

@@ -727,8 +727,34 @@ const TIPS = {
   stDown: m => m.ifaces.filter(i => i.name !== 'lo').slice(0, 8).map(i => pad(`${i.name} получено:`, 24) + Math.round(i.rx / 1024) + ' kB\n' + pad(`${i.name} ошибок:`, 24) + i.rxErr + '\n' + pad(`${i.name} потеряно:`, 24) + i.rxDrop).join('\n'),
   stUptime: m => `Аптайм: ${Math.floor(m.up / 3600)} ч\n(${m.up.toFixed(2)} секунд)`,
   stUser: m => `Вывод команды "who":\n${m.who || '—'}`,
-  stDisk: m => `Вывод команды "df":\n${m.df || '—'}`
+  stDisk: m => diskTip(m.df)
 };
+// подсказка диска: только настоящие диски, служебное (tmpfs, слои Docker, snap) — одной строкой
+function diskTip(df) {
+  const lines = String(df || '').trim().split('\n').slice(1).map(l => l.trim().split(/\s+/)).filter(a => a.length >= 6);
+  if (!lines.length) return 'Диски сервера:\n—';
+  const SYS = /^(tmpfs|devtmpfs|udev|shm|none|efivarfs|cgroup2?|proc|sysfs)$/, DOCK = /^(overlay|aufs)$/;
+  const real = [], seen = new Set(); let sys = 0, dock = 0, loop = 0;
+  for (const a of lines) {
+    const fs = a[0], mnt = a.slice(5).join(' ');
+    if (DOCK.test(fs) || /\/docker\/|\/containerd\//.test(mnt)) { dock++; continue; }
+    if (/^\/dev\/loop/.test(fs) || /^\/snap\//.test(mnt)) { loop++; continue; }
+    if (SYS.test(fs) || /^\/(run|dev|sys|proc)(\/|$)/.test(mnt)) { sys++; continue; }
+    if (seen.has(fs)) continue; seen.add(fs);
+    real.push({ size: a[1], used: a[2], avail: a[3], pct: parseInt(a[4]) || 0, mnt });
+  }
+  const cut = (x, n) => x.length > n ? x.slice(0, n - 1) + '…' : x;
+  const w = Math.min(18, Math.max(4, ...real.map(r => r.mnt.length)));
+  const out = ['Диски сервера:'];
+  for (const r of real) {
+    const f = Math.round(r.pct / 10);
+    out.push(`  ${cut(r.mnt, w).padEnd(w)}  ${r.size.padStart(5)}  ${'█'.repeat(f)}${'░'.repeat(10 - f)} ${String(r.pct).padStart(3)}%   занято ${r.used} · свободно ${r.avail}${r.pct >= 90 ? '  ⚠ мало места' : ''}`);
+  }
+  if (!real.length) out.push('  (настоящих дисков не найдено)');
+  const hid = [sys && `${sys} служебных (tmpfs)`, dock && `${dock} ${dock === 1 ? 'слой' : dock < 5 ? 'слоя' : 'слоёв'} Docker (на том же диске)`, loop && `${loop} snap-пакетов`].filter(Boolean);
+  if (hid.length) out.push('', 'Скрыто: ' + hid.join(' · '));
+  return out.join('\n');
+}
 let tipFor = null;
 function showTip(id) {
   const t = tabs.get(activeId); const m = t && t.mon; const tip = $('#sttip');
