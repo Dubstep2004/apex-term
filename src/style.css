@@ -1119,3 +1119,20 @@ html.noblur[data-fx=glass] #menubar,html.noblur[data-fx=glass] #toolbar,html.nob
 #sttip .tipbar.warn i{background:#f0b429}#sttip .tipbar.bad i{background:#ff5c5c}
 /* счётчик ошибок не перекрывает поиск Ctrl+F */
 .view:has(.searchbar:not([hidden])) .errbadge{top:48px}
+/* 1.5.44: метки на карточках VPN-панелей */
+.vpnbadge{font-size:11px;padding:1px 7px;border-radius:9px;background:var(--bg3);border:1px solid var(--line);color:var(--dim)}
+.vpnbadge.rec{background:color-mix(in srgb,#3ddc84 18%,transparent);border-color:color-mix(in srgb,#3ddc84 55%,transparent);color:#3ddc84}
+.vpnnote{margin:-2px 0 8px;padding:6px 9px;border-radius:5px;background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid color-mix(in srgb,var(--acc) 30%,transparent)}
+/* 1.5.44: инструкции к VPN-панелям */
+.guide .gneed{padding:7px 10px;border-radius:5px;background:var(--bg3);border:1px solid var(--line);margin-bottom:10px}
+.guide .gsteps{margin:0 0 6px;padding-left:22px;display:flex;flex-direction:column;gap:8px;line-height:1.45}
+.guide .gcmd{display:flex;gap:6px;align-items:center;margin-top:5px}
+.guide .gcmd code{flex:1;padding:5px 9px;border-radius:4px;background:#0d1117;color:#e6edf3;font:12.5px Consolas,"DejaVu Sans Mono",monospace;user-select:all;word-break:break-all}
+.guide .gcrow{display:grid;grid-template-columns:1fr 200px;gap:10px;align-items:center;margin-top:4px}
+.guide .gcrow .gcmd{margin-top:0}
+.guide h4{margin:12px 0 4px}
+.vpntags{display:flex;flex-wrap:wrap;gap:5px;margin:4px 0 6px}
+.vpnbadge.ok{background:color-mix(in srgb,#4aa3ff 14%,transparent);border-color:color-mix(in srgb,#4aa3ff 45%,transparent);color:#7fc0ff}
+.vpnbadge.warn{background:color-mix(in srgb,#f0b429 14%,transparent);border-color:color-mix(in srgb,#f0b429 45%,transparent);color:#f0b429}
+.vpnbadge.bad{background:color-mix(in srgb,#ff5c5c 14%,transparent);border-color:color-mix(in srgb,#ff5c5c 45%,transparent);color:#ff7b7b}
+.vpnbest{margin-bottom:4px;opacity:.92}

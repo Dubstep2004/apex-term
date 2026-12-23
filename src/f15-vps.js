@@ -72,17 +72,103 @@ function openVpsWizard() {
 
 // ================= 208. Установка VPN-панелей в 1 клик =================
 const VPN_PANELS = [
-  { id: '3xui', name: '3x-ui', desc: 'Веб-панель Xray: VLESS, Reality, VMess, Trojan, Shadowsocks. Самая популярная, работает без Docker.', cmd: 'bash <(curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh)', after: 'Логин, пароль и адрес панели появятся в конце установки. Посмотреть снова — команда x-ui → «View Current Settings».', src: 'github.com/MHSanaei/3x-ui', port: 2053 },
-  { id: 'marzban', name: 'Marzban', desc: 'Панель для многих пользователей и нод, Telegram-бот, подписки. Работает в Docker.', cmd: 'sudo bash -c "$(curl -sL https://github.com/Gozargah/Marzban-scripts/raw/master/marzban.sh)" @ install', after: 'После установки создайте администратора: marzban cli admin create --sudo. Панель: https://IP:8000/dashboard (лучше через туннель или домен с SSL).', src: 'github.com/Gozargah/Marzban', port: 8000 },
-  { id: 'remna', name: 'Remnawave — панель', desc: 'Современная панель с нодами, подписками и API. Скрипт установки от сообщества (DigneZzZ).', cmd: 'sudo bash -c "$(curl -sL https://github.com/DigneZzZ/remnawave-scripts/raw/main/remnawave.sh)" @ install', after: 'Панели нужен домен и обратный прокси (скрипт подскажет). Управление: команда remnawave.', src: 'docs.rw · github.com/DigneZzZ/remnawave-scripts' },
-  { id: 'remnanode', name: 'Remnawave — нода', desc: 'Нода с Xray для панели Remnawave. Скрипт сообщества (DigneZzZ).', cmd: 'sudo bash -c "$(curl -sL https://github.com/DigneZzZ/remnawave-scripts/raw/main/remnanode.sh)" @ install', after: 'Скрипт попросит SECRET_KEY — скопируйте его в панели Remnawave при добавлении ноды. Управление: команда remnanode.', src: 'docs.rw · github.com/DigneZzZ/remnawave-scripts' },
-  { id: 'outline', name: 'Outline', desc: 'Простой VPN от Jigsaw (Google): ключи доступа раздаются через приложение Outline Manager.', cmd: 'sudo bash -c "$(wget -qO- https://raw.githubusercontent.com/Jigsaw-Code/outline-apps/master/server_manager/install_scripts/install_server.sh)"', after: 'В конце будет строка {"apiUrl":…} — вставьте её в Outline Manager на компьютере. Не забудьте открыть порты, которые покажет скрипт.', src: 'developers.google.com/outline' },
-  { id: 'docker', name: 'Docker', desc: 'Нужен для Marzban, Remnawave и многих других программ. Официальный скрипт.', cmd: 'curl -fsSL https://get.docker.com | sh', after: 'Проверка: docker run hello-world', src: 'get.docker.com' }
+  { id: '3xui', tags: [['⭐ Лучше для начала', 'rec'], ['Без домена', 'ok'], ['Без Docker', 'ok'], ['1–20 человек', '']], best: 'Себе, семье и друзьям: проще всего поставить и настроить.', name: '3x-ui', desc: 'Веб-панель Xray: VLESS, Reality, VMess, Trojan, Shadowsocks. Самая популярная, работает без Docker.', cmd: 'bash <(curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh)', after: 'Логин, пароль и адрес панели появятся в конце установки. Посмотреть снова — команда x-ui → «View Current Settings».', src: 'github.com/MHSanaei/3x-ui', port: 2053 },
+  { id: 'marzban', tags: [['Много пользователей', ''], ['Telegram-бот', ''], ['Подписки', ''], ['Docker', 'warn']], best: 'Если нужно раздавать доступ многим людям и следить за ними через бота.', name: 'Marzban', desc: 'Панель для многих пользователей и нод, Telegram-бот, подписки. Работает в Docker.', cmd: 'sudo bash -c "$(curl -sL https://github.com/Gozargah/Marzban-scripts/raw/master/marzban.sh)" @ install', after: 'После установки создайте администратора: marzban cli admin create --sudo. Панель: https://IP:8000/dashboard (лучше через туннель или домен с SSL).', src: 'github.com/Gozargah/Marzban', port: 8000 },
+  { id: 'remnaeg', tags: [['⭐ Рекомендуем', 'rec'], ['Самая современная', 'ok'], ['Много серверов (ноды)', ''], ['Нужен домен', 'warn']], best: 'Для своего VPN-сервиса или нескольких серверов: всё ставит один скрипт, с SSL и маскировкой.', name: 'Remnawave — панель и нода', desc: 'Один скрипт (eGames): панель, нода или всё на одном сервере. Сам настроит NGINX, SSL-сертификаты через Cloudflare с автопродлением, файрвол UFW и BBR. Есть русский язык.', cmd: 'bash <(curl -Ls https://raw.githubusercontent.com/eGamesAPI/remnawave-reverse-proxy/refs/heads/main/install_remnawave.sh)', after: 'Нужен свой домен в Cloudflare. В меню: язык → «Установить компоненты Remnawave» → «Панель и нода на одном сервере», «Только панель» или «Только нода». Логин и пароль появятся в конце.', src: 'github.com/eGamesAPI/remnawave-reverse-proxy', note: '🌐 Нужен свой домен (Cloudflare). В меню выбери: панель + нода / только панель / только нода.' },
+  { id: 'remna', tags: [['Запасной вариант', ''], ['Нужен домен', 'warn'], ['Ручная настройка прокси', 'warn']], best: 'Если скрипт eGames не подошёл и ты готов настроить обратный прокси сам.', name: 'Remnawave — панель', desc: 'Современная панель с нодами, подписками и API. Скрипт установки от сообщества (DigneZzZ).', cmd: 'sudo bash -c "$(curl -sL https://github.com/DigneZzZ/remnawave-scripts/raw/main/remnawave.sh)" @ install', after: 'Панели нужен домен и обратный прокси (скрипт подскажет). Управление: команда remnawave.', src: 'docs.rw · github.com/DigneZzZ/remnawave-scripts' },
+  { id: 'remnanode', tags: [['Запасной вариант', ''], ['Нода к панели', '']], best: 'Второй и следующие серверы для уже установленной панели Remnawave.', name: 'Remnawave — нода', desc: 'Нода с Xray для панели Remnawave. Скрипт сообщества (DigneZzZ).', cmd: 'sudo bash -c "$(curl -sL https://github.com/DigneZzZ/remnawave-scripts/raw/main/remnanode.sh)" @ install', after: 'Скрипт попросит SECRET_KEY — скопируйте его в панели Remnawave при добавлении ноды. Управление: команда remnanode.', src: 'docs.rw · github.com/DigneZzZ/remnawave-scripts' },
+  { id: 'outline', tags: [['Самый простой', 'ok'], ['Без домена', 'ok'], ['⚠ Часто блокируется в России', 'bad']], best: 'Быстро дать доступ одному-двум людям. В России протокол Shadowsocks часто режется — лучше 3x-ui или Remnawave с VLESS Reality.', name: 'Outline', desc: 'Простой VPN от Jigsaw (Google): ключи доступа раздаются через приложение Outline Manager.', cmd: 'sudo bash -c "$(wget -qO- https://raw.githubusercontent.com/Jigsaw-Code/outline-apps/master/server_manager/install_scripts/install_server.sh)"', after: 'В конце будет строка {"apiUrl":…} — вставьте её в Outline Manager на компьютере. Не забудьте открыть порты, которые покажет скрипт.', src: 'developers.google.com/outline' },
+  { id: 'docker', tags: [['Не VPN', ''], ['Нужен для Marzban', '']], best: 'Не панель, а основа для других программ — Marzban поставит его сам.', name: 'Docker', desc: 'Нужен для Marzban, Remnawave и многих других программ. Официальный скрипт.', cmd: 'curl -fsSL https://get.docker.com | sh', after: 'Проверка: docker run hello-world', src: 'get.docker.com' }
 ];
+// ================= 1.5.44: инструкции к VPN-панелям =================
+const VPN_GUIDE_COMMON = {
+  title: 'Перед установкой любой панели',
+  steps: [
+    ['Какую выбрать: себе и друзьям — 3x-ui (проще всего, домен не нужен). Свой VPN-сервис или несколько серверов — Remnawave (eGames). Много пользователей и Telegram-бот — Marzban. Outline — самый простой, но в России часто блокируется.'],
+    ['Сервер: чистый Ubuntu 22.04 / 24.04 или Debian 12, вход под root (или пользователь с sudo). Минимум 1 ГБ памяти, для Docker-панелей лучше 2 ГБ — если мало, сначала создай swap: Инструменты → Swap.'],
+    ['Одна панель — один сервер. Панели занимают одни и те же порты (443, 80), две панели на одном сервере мешают друг другу.'],
+    ['Установка идёт в терминале: скрипт задаёт вопросы — отвечай цифрой или текстом и жми Enter. Логины, пароли и адреса, которые он покажет в конце, сразу сохрани в сейф APEX Term (Инструменты → Сейф паролей).'],
+    ['Порт панели лучше не открывать всем: кнопка «🔀 Открыть через туннель» открывает панель на твоём ПК по адресу 127.0.0.1 без открытия порта наружу.'],
+    ['Приложения для подключения: Android — v2rayNG, Happ, Hiddify; iPhone — Streisand, V2Box, Happ; Windows — Hiddify, v2rayN. Ссылку или QR-код из панели импортируешь в приложение.'],
+    ['Скрипты сторонние и выполняются с правами root. APEX Term показывает команду целиком перед запуском — источник указан на карточке.']
+  ]
+};
+const VPN_GUIDES = {
+  '3xui': { need: 'Домен не нужен', steps: [
+    ['Нажми «⬇ Установить». Скрипт спросит, задать ли свой порт панели, — можно просто Enter. В конце он покажет логин, пароль, порт и путь панели (WebBasePath) — сохрани их.'],
+    ['Открой панель: «🔀 Открыть через туннель» (порт панели → 127.0.0.1) или в браузере http://IP-сервера:порт/путь.'],
+    ['Сразу смени логин и пароль: Настройки панели → Учётная запись.'],
+    ['Создай подключение: «Подключения» → «Добавить подключение» → протокол VLESS, безопасность Reality. Для Reality нажми «Get New Cert» (новые ключи) и укажи сайт для маскировки (Target/SNI), например www.microsoft.com:443 → «Создать».'],
+    ['Клиент: у подключения нажми «+» (или меню → «Добавить клиента»), задай имя, лимит трафика и срок. Ссылку или QR-код открой кнопкой 📱/ⓘ у клиента и отсканируй в приложении.'],
+    ['Меню управления в терминале:', 'x-ui'],
+  ], cmds: [['x-ui status', 'работает ли панель'], ['x-ui restart', 'перезапуск'], ['x-ui settings', 'показать порт, путь и логин'], ['x-ui log', 'журнал']] },
+  marzban: { need: 'Домен нужен для доступа снаружи; через туннель — без домена', steps: [
+    ['Нажми «⬇ Установить» — Docker поставится сам. Когда в журнале появится «Uvicorn running», установка закончена: нажми Ctrl+C (панель продолжит работать).'],
+    ['Создай администратора — придумай логин и пароль:', 'marzban cli admin create --sudo'],
+    ['Открой панель через «🔀 Открыть через туннель» (порт 8000) и зайди на http://127.0.0.1:8000/dashboard/'],
+    ['Чтобы открывать панель снаружи по домену, нужен SSL-сертификат — инструкция на сайте Marzban (раздел «SSL»). Для себя достаточно туннеля.'],
+    ['Пользователи: «Создать пользователя» → имя, протоколы (VLESS), лимит и срок → ссылка подписки или QR-код → в приложение.'],
+  ], cmds: [['marzban status', 'состояние'], ['marzban restart', 'перезапуск'], ['marzban logs', 'журнал'], ['marzban update', 'обновить']] },
+  remnaeg: { need: 'Нужен свой домен в Cloudflare', steps: [
+    ['Подготовь домен в Cloudflare и направь его записи (A) на IP сервера. Скрипт сам скажет, какие адреса нужны: для панели, для страницы подписки и для сайта-маскировки.'],
+    ['Для сертификатов скрипт спросит данные Cloudflare (email и API-ключ/токен) — они в профиле Cloudflare → API Tokens.'],
+    ['Нажми «⬇ Установить» → выбери язык → «Установить компоненты Remnawave» → нужный вариант: «Панель и нода на одном сервере» (проще всего), «Только панель» или «Только нода».'],
+    ['Ответь на вопросы про домены. В конце скрипт покажет адрес панели, логин и пароль — сохрани в сейф APEX Term.'],
+    ['Открой панель в браузере по своему домену. При варианте «панель и нода» нода уже подключена.'],
+    ['Нода на другом сервере: в панели «Ноды» → добавить ноду и скопировать ключ; на втором сервере запусти тот же скрипт → «Только нода» и вставь ключ.'],
+    ['Пользователи: «Пользователи» → создать → ссылка подписки → в приложение (Happ, v2RayTun, Hiddify, Streisand).'],
+    ['Обновить, перезапустить или удалить: запусти ту же команду ещё раз — откроется меню скрипта.'],
+  ] },
+  remna: { need: 'Нужен домен и обратный прокси (или туннель)', steps: [
+    ['Запасной вариант, если основной скрипт eGames не подошёл. Нажми «⬇ Установить» — скрипт поставит панель в /opt/remnawave и задаст несколько вопросов.'],
+    ['Панели нужен домен с SSL через обратный прокси (Caddy или Nginx) — инструкция на docs.rw → Reverse Proxy. Без прокси открой панель через «🔀 Открыть через туннель» (порт 3000).'],
+    ['При первом входе в браузере создай администратора.'],
+    ['Ноды ставятся отдельно — карточка «Remnawave — нода».'],
+  ], cmds: [['remnawave logs', 'журнал'], ['remnawave restart', 'перезапуск'], ['remnawave update', 'обновить'], ['remnawave backup', 'резервная копия']] },
+  remnanode: { need: 'Нужна уже установленная панель Remnawave', steps: [
+    ['В панели Remnawave: «Ноды» → создать ноду → скопируй ключ (SECRET_KEY).'],
+    ['На сервере ноды нажми «⬇ Установить» и вставь ключ, когда скрипт попросит. Порт ноды можно оставить по умолчанию — открой его в файрволе только для IP панели (Инструменты → Файрвол UFW).'],
+    ['Через минуту нода в панели станет зелёной. Добавь её в профиль конфигурации и к нужным пользователям.'],
+  ], cmds: [['remnanode logs', 'журнал'], ['remnanode restart', 'перезапуск'], ['remnanode update', 'обновить']] },
+  outline: { need: 'Домен не нужен', steps: [
+    ['Поставь на ПК программу Outline Manager (сайт getoutline.org).'],
+    ['Нажми «⬇ Установить». В конце появится строка вида {"apiUrl":"…","certSha256":"…"} — выдели её целиком в терминале и скопируй (Ctrl+Shift+C).'],
+    ['В Outline Manager: «Настроить Outline где угодно» → вставь строку.'],
+    ['Скрипт покажет порты (для управления и для ключей) — разреши их в файрволе: Инструменты → Файрвол UFW.'],
+    ['В Outline Manager создай ключ → «Поделиться» → ключ ss://… вставь в приложение Outline на телефоне или ПК.'],
+  ] },
+  docker: { need: 'Нужен для Marzban и Remnawave', steps: [
+    ['Нажми «⬇ Установить» — официальный скрипт сам поставит Docker и Docker Compose.'],
+    ['Проверка:', 'docker run hello-world'],
+    ['Чтобы запускать без sudo — добавь себя в группу docker и перезайди на сервер:', 'sudo usermod -aG docker $USER'],
+  ], cmds: [['docker ps', 'запущенные контейнеры'], ['docker compose ls', 'проекты compose'], ['docker system df', 'сколько места занято']] }
+};
+function openVpnGuide(id, t) {
+  const p = VPN_PANELS.find(x => x.id === id), g = id ? VPN_GUIDES[id] : VPN_GUIDE_COMMON;
+  if (!g) return;
+  const code = c => h('div', { class: 'gcmd' }, h('code', {}, c),
+    h('button', { class: 'btn mini', type: 'button', title: 'Скопировать', onclick: () => { api.clipWrite(c); toast('📋 Скопировано'); } }, '📋'),
+    t && t.status === 'on' ? h('button', { class: 'btn mini', type: 'button', title: 'Вставить в терминал (без Enter)', onclick: () => { close(); activate(t.id); api.write(t.id, c); focusActive(); toast('Команда вставлена — нажми Enter, чтобы выполнить'); } }, '⌨') : null);
+  const steps = h('ol', { class: 'gsteps' }, ...(g.steps).map(([txt, c]) => h('li', {}, h('span', {}, txt), c ? code(c) : null)));
+  const d = h('div', { class: 'modal show', style: 'z-index:92' }, h('div', { class: 'dlg', style: 'width:680px' },
+    h('div', { class: 'dlgtitle' }, '📖 ' + (p ? 'Инструкция: ' + p.name : g.title), h('button', { class: 'x', onclick: () => close() }, '✕')),
+    h('div', { class: 'dlgbody guide' },
+      p && g.need ? h('div', { class: 'gneed' }, (/не нужен/.test(g.need) ? '✅ ' : 'ℹ ') + g.need) : null,
+      steps,
+      g.cmds ? h('div', {}, h('h4', {}, 'Полезные команды'), ...g.cmds.map(([c, ds]) => h('div', { class: 'gcrow' }, code(c), h('span', { class: 'dim small' }, ds)))) : null,
+      p ? h('div', { class: 'dim small', style: 'margin-top:10px' }, 'Источник: ', p.src) : null),
+    h('div', { class: 'dlgfoot' }, p ? null : h('span', { class: 'grow' }), h('button', { class: 'btn', onclick: () => close() }, 'Закрыть'))));
+  const close = () => d.remove();
+  d.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+  document.body.append(d);
+  if (window.i18nApply) i18nApply(d);
+}
+window.openVpnGuide = openVpnGuide;
+
 function openVpnInstall() {
   panel('VPN-панели в 1 клик', 'shield', async (t, box) => {
     busy(box, 'Проверяю сервер…');
-    const r = await api.srvExec(t.id, "echo OS=$(. /etc/os-release 2>/dev/null; echo $PRETTY_NAME); echo RAM=$(free -m | awk '/Mem:/{print $2}'); echo DISK=$(df -BG / | awk 'NR==2{print $4}'); for c in x-ui marzban remnawave remnanode docker; do command -v $c >/dev/null && echo HAS=$c; done; [ -d /opt/outline ] && echo HAS=outline; true");
+    const r = await api.srvExec(t.id, "echo OS=$(. /etc/os-release 2>/dev/null; echo $PRETTY_NAME); echo RAM=$(free -m | awk '/Mem:/{print $2}'); echo DISK=$(df -BG / | awk 'NR==2{print $4}'); for c in x-ui marzban remnawave remnanode docker; do command -v $c >/dev/null && echo HAS=$c; done; [ -d /opt/outline ] && echo HAS=outline; [ -d /opt/remnawave ] && echo HAS=remnadir; [ -d /opt/remnanode ] && echo HAS=remnanodedir; true");
     const kv = (r.out || '').split('\n'); const get = k => (kv.find(l => l.startsWith(k + '=')) || '').slice(k.length + 1);
     const has = new Set(kv.filter(l => l.startsWith('HAS=')).map(l => l.slice(4)));
     box.innerHTML = '';
@@ -90,23 +176,26 @@ function openVpnInstall() {
       h('div', { class: 'swc' }, h('small', {}, 'Система'), h('b', { style: 'font-size:15px' }, get('OS') || '—')),
       h('div', { class: 'swc' }, h('small', {}, 'Память'), h('b', {}, (get('RAM') || '?') + ' МБ'), +get('RAM') && +get('RAM') < 900 ? h('span', { class: 'dim small' }, '⚠ мало для Docker-панелей — создайте swap') : null),
       h('div', { class: 'swc' }, h('small', {}, 'Свободно на диске'), h('b', {}, (get('DISK') || '?').replace('G', ' ГБ')))));
-    const map = { '3xui': 'x-ui', marzban: 'marzban', remna: 'remnawave', remnanode: 'remnanode', docker: 'docker', outline: 'outline' };
+    const map = { '3xui': 'x-ui', marzban: 'marzban', remnaeg: ['remnadir', 'remnanodedir'], remna: 'remnawave', remnanode: 'remnanode', docker: 'docker', outline: 'outline' };
     const grid = h('div', { class: 'vpngrid' });
     for (const p of VPN_PANELS) {
-      const inst = has.has(map[p.id]);
+      const inst = [].concat(map[p.id] || []).some(k => has.has(k));
       grid.append(h('div', { class: 'vpncard' + (inst ? ' inst' : '') },
         h('div', { class: 'vpnh' }, h('b', {}, p.name), inst ? h('span', { class: 'vpnok' }, '✔ установлено') : null),
-        h('p', {}, p.desc),
+        p.tags ? h('div', { class: 'vpntags' }, ...p.tags.map(([l, c]) => h('span', { class: 'vpnbadge ' + c }, l))) : null,
+        p.best ? h('div', { class: 'vpnbest small' }, h('b', {}, 'Кому подходит: '), p.best) : null,
+        h('p', {}, p.desc), p.note ? h('div', { class: 'vpnnote small' }, p.note) : null,
         h('code', { class: 'vpncmd', title: 'Команда, которая выполнится' }, p.cmd),
         h('div', { class: 'dim small' }, 'Источник: ', p.src),
-        h('div', { class: 'p14bar' }, h('span', { class: 'grow' }),
+        h('div', { class: 'p14bar' }, btn('📖 Инструкция', () => openVpnGuide(p.id, t)), h('span', { class: 'grow' }),
           p.port ? btn('🔀 Открыть через туннель', () => { hideModal('#dlgTool'); openTunnels(); toast(`Создайте туннель: локальный порт ${p.port} → 127.0.0.1:${p.port} — панель откроется без открытия порта наружу`, 9000); }) : null,
           btn(inst ? '⟳ Переустановить / обновить' : '⬇ Установить', () => {
             if (!confirm(`Установить ${p.name}?\n\nВыполнится официальная команда установки в терминале — вы увидите весь процесс и сможете отвечать на вопросы скрипта.\n\n${p.cmd}`)) return;
             hideModal('#dlgTool'); runInTerm(t, p.cmd, `Установка ${p.name} в терминале. ${p.after}`); try { ach('installer'); } catch { }
           }, 'ok'))));
     }
-    box.append(grid, h('p', { class: 'hint small left' }, 'Команды берутся с официальных страниц проектов (Remnawave — скрипт сообщества, на который ссылается документация). AmneziaWG ставится из приложения Amnezia на ПК — оно само подключается к серверу по SSH.'));
+    box.append(h('div', { class: 'p14bar', style: 'margin:4px 0 8px' }, btn('📖 Перед установкой — прочитай', () => openVpnGuide(null, t)), h('span', { class: 'dim small' }, 'У каждой панели есть своя инструкция — кнопка «📖 Инструкция» на карточке.')));
+    box.append(grid, h('p', { class: 'hint small left' }, 'Команды берутся с официальных страниц проектов (Remnawave — скрипты сообщества: eGames и запасной DigneZzZ). AmneziaWG ставится из приложения Amnezia на ПК — оно само подключается к серверу по SSH.'));
   });
 }
 
