@@ -761,6 +761,15 @@ function showTip(id) {
   if (!m || !TIPS[id]) { tip.hidden = true; return; }
   tipFor = id;
   try { tip.textContent = TIPS[id](m); } catch { tip.textContent = '…'; }
+  // диск: полоски заполнения рисуем блоками, а не символами █░ (шрифты рисуют их разной ширины)
+  if (id === 'stDisk') try {
+    tip.replaceChildren(...tip.textContent.split('\n').map(l => {
+      const mm = l.match(/^(.*?)([█░]{10})(.*)$/);
+      if (!mm) return h('div', { class: 'tipln' }, l || ' ');
+      const pct = parseInt(mm[3]) || 0;
+      return h('div', { class: 'tipln' }, mm[1], h('span', { class: 'tipbar' + (pct >= 90 ? ' bad' : pct >= 75 ? ' warn' : '') }, h('i', { style: `width:${Math.min(100, pct)}%` })), mm[3]);
+    }));
+  } catch { }
   // в режиме «Скрыть IP» размываем только подсказки, где бывают адреса (имя сервера, вывод «who»), остальные читаются
   tip.classList.toggle('pii', id === 'stHost' || id === 'stUser');
   tip.hidden = false;

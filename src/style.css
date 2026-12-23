@@ -1113,3 +1113,9 @@ html.noblur[data-fx=glass] #menubar,html.noblur[data-fx=glass] #toolbar,html.nob
 /* 1.5.42: лёгкий режим в мастере */
 .wizlite{display:flex;gap:14px;align-items:center;padding:12px 14px;margin:6px 0 12px;border-radius:8px;background:color-mix(in srgb,var(--acc) 12%,var(--bg3));border:1px solid color-mix(in srgb,var(--acc) 40%,var(--line))}
 .wizlite-t{flex:1}.wizlite-t b{display:block;margin-bottom:3px}
+#sttip .tipln{white-space:pre;min-height:1.25em}
+#sttip .tipbar{display:inline-block;vertical-align:-1px;width:9.5ch;height:9px;margin-right:.5ch;border-radius:3px;background:color-mix(in srgb,var(--text) 18%,transparent);overflow:hidden}
+#sttip .tipbar i{display:block;height:100%;background:#3ddc84;border-radius:3px}
+#sttip .tipbar.warn i{background:#f0b429}#sttip .tipbar.bad i{background:#ff5c5c}
+/* счётчик ошибок не перекрывает поиск Ctrl+F */
+.view:has(.searchbar:not([hidden])) .errbadge{top:48px}

@@ -23,14 +23,14 @@
       const b = term.buffer.active;
       if (b.type === 'alternate') return; // htop, mc, vim — не трогаем
       const end = curAbs();
-      if (st.last > end) st.last = Math.max(0, end - 1); // очистка экрана / reset
+      if (st.last > end) st.last = b.baseY; // clear / reset стёр историю — заново проверяем видимый экран
       if (end - st.last > 3000) st.last = end - 3000;
       for (let y = st.last; y < end; y++) {
         const line = b.getLine(y); if (!line) continue;
         const txt = line.translateToString(true);
         if (!txt || txt.length < 3 || PROMPT.test(txt) || NOT.test(txt)) continue;
         const kind = RED.test(txt) ? 'err' : YEL.test(txt) ? 'warn' : '';
-        if (!kind) continue;
+        if (!kind || st.marks.some(m => m.marker.line === y)) continue;
         const marker = term.registerMarker(y - end);
         if (!marker) continue;
         const deco = term.registerDecoration({ marker, x: 0, width: term.cols, layer: 'bottom', overviewRulerOptions: { color: kind === 'err' ? '#ff4d4d' : '#ffc23d', position: 'right' } });
@@ -112,8 +112,16 @@
         const bad = r.items.filter(i => i.st === 'bad').length, warn = r.items.filter(i => i.st === 'warn').length;
         if (!bad && !warn) { note.textContent = '✓ Всё в порядке — начинаю установку…'; setTimeout(() => { if (d.isConnected) go(); }, 900); return; }
         note.textContent = bad ? `Найдено проблем: ${bad}${warn ? `, предупреждений: ${warn}` : ''}. Лучше исправить до установки.` : `Предупреждений: ${warn}. Установить можно, но лучше проверить.`;
-        foot.replaceChildren(h('button', { class: 'btn', onclick: run }, '🔄 Проверить снова'), h('span', { class: 'grow' }), h('button', { class: 'btn', onclick: close }, 'Позже'),
-          h('button', { class: 'btn' + (bad ? '' : ' ok'), onclick: go }, bad ? 'Всё равно установить' : '⬇ Установить'));
+        foot.replaceChildren(h('button', { class: 'btn', onclick: run }, '🔄 Проверить снова'), h('span', { class: 'grow' }), h('button', { class: 'btn', onclick: () => { clearInterval(cd); close(); } }, 'Позже'),
+          h('button', { class: 'btn' + (bad ? '' : ' ok'), onclick: () => { clearInterval(cd); go(); } }, bad ? 'Всё равно установить' : '⬇ Установить'));
+        // только предупреждения (например, сторонний антивирус) — не держим обновление, ставим через 10 секунд
+        let cd = null;
+        if (!bad) {
+          let n = 10; const tick = h('p', { class: 'small' }); note.after(tick);
+          const upd = () => { tick.textContent = `Установка начнётся сама через ${n} сек.`; };
+          upd(); cd = setInterval(() => { if (!d.isConnected) return clearInterval(cd); if (--n <= 0) { clearInterval(cd); go(); } else upd(); }, 1000);
+          d.addEventListener('click', e => { if (e.target.closest('.pck, .dlgbody')) { clearInterval(cd); tick.textContent = 'Автоустановка остановлена — выбери кнопку внизу.'; } });
+        }
         if (window.i18nApply) i18nApply(d);
       };
       d.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
