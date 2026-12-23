@@ -269,6 +269,10 @@
   if (window.T15 && T15.applyBgAll) { const _ab = T15.applyBgAll; T15.applyBgAll = function () { const r0 = _ab.apply(this, arguments); syncAllTermBg(); return r0; }; }
   document.getElementById('setOk') && document.getElementById('setOk').addEventListener('click', () => setTimeout(syncAllTermBg, 300));
 
+  // ============ 1.5.41: терминал подстраивается, когда появляется/меняется строка мониторинга ============
+  { const vw = document.getElementById('views'); let rt = null;
+    if (vw && window.ResizeObserver && typeof fitAll === 'function') new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => { try { fitAll(); } catch { } }, 60); }).observe(vw); }
+
   // ============ 1.5.40: скорость — видеокарта и «тормозит?» ============
   if (!CHILD) whenReady(async () => {
     try {
