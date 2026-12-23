@@ -18,7 +18,7 @@ test('обновления 1.5.17: сравнение версий и зерка
 test('сейф без пароля: ключ не уходит в окно и в экспорт', () => { const m = fs.readFileSync(path.join(root, 'main.js'), 'utf8'); assert(/PRIVATE_SETTINGS = \[[^\]]*'autoVault'/.test(m)); assert(/const \{ hello, syncPw, autoVault,/.test(m)); assert(/delete store\.settings\.autoVault; masterKey = null/.test(m)); });
 test('1.5.42: подсказка диска — только настоящие диски, служебное одной строкой', () => {
   const src = fs.readFileSync(path.join(root, 'src/renderer.js'), 'utf8');
-  const fn = new Function(src.match(/function diskTip[\s\S]*?\n}\n/)[0] + 'return diskTip;')();
+  const fn = new Function(src.match(/function diskTip[\s\S]*?\r?\n}\r?\n/)[0] + 'return diskTip;')();
   const out = fn('Filesystem Size Used Avail Use% Mounted on\ntmpfs 197M 1.3M 196M 1% /run\n/dev/vda2 30G 5.6G 23G 20% /\ntmpfs 984M 0 984M 0% /dev/shm\noverlay 30G 5.6G 23G 20% /var/lib/docker/rootfs/overlayfs/abc\n/dev/sdb1 100G 95G 5G 95% /mnt/b');
   assert(/^Диски сервера:/.test(out) && /20%/.test(out) && /⚠ мало места/.test(out));
   assert(!/tmpfs\s+197M|overlayfs/.test(out), 'служебное не скрыто');
