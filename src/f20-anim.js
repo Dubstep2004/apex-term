@@ -58,32 +58,7 @@
     };
   }
 
-  // ---- 4. мониторинг: числа меняются плавно ----
-  if (typeof setSt === 'function') {
-    const _setSt = setSt;
-    const NUM = /\d+(?:[.,]\d+)?/g;
-    const TWEEN = new Set(['#stCpu', '#stMem', '#stUp', '#stDown', '#stDisk', '#stUptime']); // хост и пользователя не «прокручиваем»
-    setSt = function (sel, v) {
-      const b = document.querySelector(sel + ' b');
-      if (!b || !animOn() || !TWEEN.has(sel)) { if (b) { cancelAnimationFrame(b._raf); delete b.dataset.v; } return _setSt(sel, v); }
-      const from = b.dataset.v != null ? b.dataset.v : b.textContent, to = String(v);
-      b.dataset.v = to;
-      cancelAnimationFrame(b._raf);
-      const fa = from.match(NUM), ta = to.match(NUM);
-      if (!fa || !ta || fa.length !== ta.length || from.replace(NUM, '#') !== to.replace(NUM, '#') || from === to) return _setSt(sel, v);
-      const parts = to.split(NUM), dec = ta.map(x => (x.split(/[.,]/)[1] || '').length), sep = ta.map(x => x.includes(',') ? ',' : '.');
-      const a = fa.map(x => parseFloat(x.replace(',', '.'))), z = ta.map(x => parseFloat(x.replace(',', '.')));
-      const t0 = performance.now(), D = 450;
-      const step = now => {
-        const k = Math.min(1, (now - t0) / D), e = 1 - Math.pow(1 - k, 3);
-        let s = parts[0];
-        for (let i = 0; i < z.length; i++) s += (a[i] + (z[i] - a[i]) * e).toFixed(dec[i]).replace('.', sep[i]) + parts[i + 1];
-        b.textContent = k < 1 ? s : to;
-        if (k < 1) b._raf = requestAnimationFrame(step);
-      };
-      b._raf = requestAnimationFrame(step);
-    };
-  }
+  // ---- 4. мониторинг: без анимации (1.5.46) — числа меняются сразу ----
 
   // ---- 5. файлы (SFTP): строки появляются по очереди, новые файлы подсвечиваются, перелив при передаче ----
   const sftpBox = () => document.getElementById('sftpList');

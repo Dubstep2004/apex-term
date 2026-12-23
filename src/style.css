@@ -945,7 +945,7 @@ html.photo.light .photobg::after{background:rgba(255,255,255,calc(var(--dim,.35)
 .node.nodeok{animation:nodeOk 1s ease-out}
 @keyframes nodeOk{0%{background:rgba(61,220,132,.35)}100%{background:transparent}}
 /* мониторинг */
-#status .st b{transition:color .3s}
+#status .st b{transition:none}
 #cpuGraph{transition:opacity .3s}
 /* SFTP */
 .frow.rin{animation:rowIn .2s ease-out both}
@@ -1144,3 +1144,7 @@ html.noblur[data-fx=glass] #menubar,html.noblur[data-fx=glass] #toolbar,html.nob
 .notabclose .tab.active .tc,.notabclose .tab:hover .tc,.tab.pinned.active .tc,.tab.pinned:hover .tc{display:inline-block}
 .tab .tc{opacity:.85}
 .tab.active .tc{opacity:1}
+
+/* 1.5.46: строка мониторинга без анимаций */
+#status,#status *{transition:none!important;animation:none!important}
+#sttip,#sttip.tipin{animation:none!important;transition:none!important}
