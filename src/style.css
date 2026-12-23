@@ -1151,7 +1151,7 @@ html.noblur[data-fx=glass] #menubar,html.noblur[data-fx=glass] #toolbar,html.nob
 /* 1.5.47: сортировка */
 .sortbox{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);white-space:nowrap}
 .sortbox .sorti{font-size:13px;opacity:.8}
-.sortsel{padding:2px 6px;height:24px;background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:4px;font-size:12px;cursor:pointer}
+.sortsel{padding:1px 6px;height:26px;line-height:22px;background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:4px;font-size:12px;cursor:pointer}
 .sortrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
 .sortrow>.chips{flex:1;margin:0}
 .sortbox.right{margin-left:auto}
@@ -1163,3 +1163,10 @@ th.sortable.sorted::after{content:' ' attr(data-dir);font-size:10px}
 .panesort .sortbox{width:100%}.panesort .sortsel{flex:1;min-width:0}
 #recentTitle{display:flex;align-items:center;gap:10px}#recentTitle .sortbox{margin-left:auto;font-weight:400}
 table.p14t th.sortable{white-space:nowrap}
+/* 1.5.49: настройки → Вид — полоса разделов (Оформление / Фон / Анимации / Шрифт) закрывает содержимое полностью, без щели сверху */
+#dlgSettings .catbar{top:-14px;margin:-14px -14px 12px;padding:12px 14px 8px;background:var(--bg2);box-shadow:0 6px 10px -6px rgba(0,0,0,.45);border-bottom:1px solid var(--line)}
+[data-fx=glass] #dlgSettings .catbar,html.photo #dlgSettings .catbar{background:var(--bg2)!important}
+/* вкладки настроек помещаются без полосы прокрутки */
+#dlgSettings .settabs{overflow:hidden;scrollbar-width:none}
+#dlgSettings .settabs::-webkit-scrollbar{display:none;height:0}
+#dlgSettings .settab{flex:1 1 0;min-width:0;padding:8px 2px;text-align:center;line-height:1.15}

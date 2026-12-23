@@ -456,7 +456,7 @@ BUILD.display = async function () {
   const markSel = v => grid.querySelectorAll('.bgcard').forEach(c => c.classList.toggle('sel', c.dataset.v === v));
   const pick = v => { setD('display.bgPhoto', v); bgHover = null; setTimeout(() => drawPrev(v), 0); markSel(v); bgQualityHint(v, q); live(); };
   const hov = v => { bgHover = v; previewTheme(); drawPrev(v); }, unhov = () => { bgHover = null; previewTheme(); drawPrev(); };
-  const card = (v, name, thumb) => h('button', { type: 'button', class: 'bgcard' + (cur() === v ? ' sel' : ''), title: name, 'data-v': v, onclick: () => pick(v), onmouseenter: () => hov(v), onmouseleave: unhov },
+  const card = (v, name, thumb) => h('button', { type: 'button', class: 'bgcard' + (cur() === v ? ' sel' : ''), title: String(name || '').length > 18 ? name : null, 'data-v': v, onclick: () => pick(v), onmouseenter: () => hov(v), onmouseleave: unhov },
     h('div', { class: 'bgthumb', style: thumb ? `background-image:${bgCss(thumb)}` : '' }, thumb ? '' : h('b', {}, '∅')), h('span', {}, name));
   grid.append(card('', 'Без фона', ''));
   const bgOrder = () => {
@@ -467,7 +467,7 @@ BUILD.display = async function () {
     if (m === 'video') { const f = has('video'); return BG_LIST.slice().sort((a, b) => (f(b.id) ? 1 : 0) - (f(a.id) ? 1 : 0)); }
     return BG_LIST;
   };
-  const bgFirst = h('span'); grid.append(bgFirst);
+  const bgFirst = h('span', { style: 'display:none' }); grid.append(bgFirst);
   const fillBg = () => { grid.querySelectorAll('.bgcard.bgl').forEach(c => c.remove()); let at = bgFirst; for (const b of bgOrder()) { const c = card(b.id, b.name, `bg/t/${b.id}.webp`); c.classList.add('bgl'); at.after(c); at = c; } if (window.i18nApply) i18nApply(grid); };
   fillBg();
   const own = h('button', { type: 'button', class: 'bgcard', title: 'Своя картинка или видео с компьютера — копия ляжет в зашифрованное хранилище', 'data-v': '__file', onclick: async () => {
