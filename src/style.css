@@ -1078,3 +1078,9 @@ html.childwin #tbExit{display:none}
 
 .dlg .dlgfoot{flex-wrap:wrap}.dlg .dlgfoot .btn{white-space:nowrap}
 .dlgfoot:has(> .grow){gap:8px;justify-content:flex-start}
+/* 1.5.38: окна и меню в «стекле» и с фото-фоном — плотные, текст за ними не просвечивает
+   (размытие backdrop-filter работает не на всех видеокартах, поэтому не полагаемся на него) */
+[data-fx=glass] .dlg,[data-fx=glass] #ctx,[data-fx=glass] .cmdkbox,[data-fx=glass] #sttip{background:color-mix(in srgb,var(--bg2) 96%,transparent)!important}
+[data-fx=glass] .dlg .dlgbody,[data-fx=glass] .setpane,[data-fx=glass] #dlgSettings .settabs{background:transparent}
+[data-fx=glass] .modal.show,html.photo .modal.show{background:rgba(0,0,0,.5)}
+html.photo .dlg,html.photo #ctx{background:var(--bg2)!important}
