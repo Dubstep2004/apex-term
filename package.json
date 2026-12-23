@@ -1,6 +1,6 @@
 {
   "name": "apex-term",
-  "version": "1.5.36",
+  "version": "1.5.37",
   "description": "SSH/SFTP клиент",
   "main": "main.js",
   "scripts": {
@@ -40,6 +40,7 @@
       "main16.js",
       "main17.js",
       "main18.js",
+      "main19.js",
       "preload.js",
       "src/**",
       "build/icon.png",

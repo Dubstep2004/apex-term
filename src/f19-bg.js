@@ -328,7 +328,7 @@ function openBgStore(onChange) {
     const isCur = it => curV === it.id || (it.kind === 'video' && curV === it.bg && (bgGet('bgKind') || 'photo') === 'video' && it.id === bgVidId(it.bg));
     const pct = n => BGS.total ? Math.max(n ? 2 : 0, Math.round(n / Math.max(BGS.total, 1) * 100)) : 0;
     body.replaceChildren(
-      h('div', { class: 'bgslock' }, h('span', { class: 'bgslock-i' }, '🔒'), h('div', {}, h('b', {}, 'Хранилище зашифровано'),
+      h('div', { class: 'bgslock' }, h('span', { class: 'bgslock-i' }, ico('lock', '')), h('div', {}, h('b', {}, 'Хранилище зашифровано'),
         h('div', { class: 'small' }, 'Ключ привязан к твоей учётной записи Windows. На другом ПК или с флешки картинки не откроются. Папка и удаление — только через Windows Hello.'))),
       h('div', { class: 'bgssum' }, h('div', { class: 'grow' }, h('div', { class: 'bgssum-t' }, `Занято: ${mb(BGS.total)} · ${all.length} ${all.length === 1 ? 'фон' : all.length >= 2 && all.length <= 4 ? 'фона' : 'фонов'}`),
         h('div', { class: 'small dim' }, `Оригиналы 4K: ${no.length} (${mb(sz(no))}) · Видео: ${nv.length} (${mb(sz(nv))}) · Свои: ${nw.length} (${mb(sz(nw))}) · Встроенные 50 фонов не удаляются`)),
@@ -351,7 +351,7 @@ function openBgStore(onChange) {
         h('span', { class: 'grow' }), h('button', { class: 'btn', onclick: close }, 'Закрыть')));
   };
   const d = h('div', { class: 'modal show', style: 'z-index:95' }, h('div', { class: 'dlg bgsdlg' },
-    h('div', { class: 'dlgtitle' }, h('span', {}, '📦 Хранилище фонов'), h('button', { class: 'x', onclick: close }, '✕')), body));
+    h('div', { class: 'dlgtitle' }, h('span', {}, ico('box', 'xs'), ' Хранилище фонов'), h('button', { class: 'x', onclick: close }, '✕')), body));
   bgListeners.add(draw); document.body.append(d); draw(); bgRefresh();
 }
 window.openBgStore = openBgStore;
@@ -373,10 +373,10 @@ BUILD.display = async function () {
   const allBtn = h('button', { class: 'btn' }), allProg = h('div', { class: 'bgallprog' });
   const dlBusy = new Map(); // id -> текст прогресса
   // переключатели: тип фона, качество, кадров
-  const chipRow = (label, key, opts) => { const r = h('div', { class: 'bgchiprow' }, h('span', { class: 'bgchiplbl' }, label)); opts.forEach(([v, t]) => r.append(h('button', { type: 'button', class: 'chip', 'data-k': key, 'data-v': v, onclick: () => { setD('display.' + key, v); bgDown = null; markChips(); live(); } }, t))); return r; };
-  const kindRow = chipRow('Тип фона', 'bgKind', [['photo', '🖼 Картинка'], ['video', '🎬 Живое видео']]);
-  const qRow = chipRow('Качество', 'bgQuality', [['auto', '🔄 Авто'], ['720', '720p'], ['1080', '1080p'], ['2160', '4K']]);
-  const fRow = chipRow('Кадров', 'bgFps', [['auto', '🔄 Авто'], ['30', '30 FPS'], ['60', '60 FPS']]);
+  const chipRow = (label, key, opts) => { const r = h('div', { class: 'bgchiprow' }, h('span', { class: 'bgchiplbl' }, label)); opts.forEach(([v, t]) => r.append(h('button', { type: 'button', class: 'chip', 'data-k': key, 'data-v': v, onclick: () => { setD('display.' + key, v); bgDown = null; markChips(); live(); } }, ...[].concat(t)))); return r; };
+  const kindRow = chipRow('Тип фона', 'bgKind', [['photo', [ico('picture', 'xs'), ' Картинка']], ['video', [ico('film', 'xs'), ' Живое видео']]]);
+  const qRow = chipRow('Качество', 'bgQuality', [['auto', [ico('frefresh', 'xs'), ' Авто']], ['720', '720p'], ['1080', '1080p'], ['2160', '4K']]);
+  const fRow = chipRow('Кадров', 'bgFps', [['auto', [ico('frefresh', 'xs'), ' Авто']], ['30', '30 FPS'], ['60', '60 FPS']]);
   const autoHint = h('div', { class: 'small dim bgautohint' });
   const markChips = () => {
     for (const r of [kindRow, qRow, fRow]) r.querySelectorAll('.chip').forEach(c => c.classList.toggle('sel', (bgGet(c.dataset.k) || DEF['display.' + c.dataset.k]) === c.dataset.v));
@@ -475,13 +475,13 @@ BUILD.display = async function () {
     h('p', { class: 'hint small left' }, 'Наведи на картинку — фон сразу появится за окном настроек и здесь. Клик — выбрать.'),
     kindRow, qRow, fRow, autoHint,
     status, h('div', { class: 'bgbtns' }, dlBtn),
-    Btn('👁 Посмотреть на весь экран', look), allBtn, allProg,
-    Btn('📦 Хранилище фонов', () => openBgStore(async () => {
+    h('button', { class: 'btn', type: 'button', onclick: look }, ico('eye', 'xs'), ' Посмотреть на весь экран'), allBtn, allProg,
+    h('button', { class: 'btn', type: 'button', onclick: () => openBgStore(async () => {
       // фон мог удалиться — убрать его карточку
       grid.querySelectorAll('.bgcard[data-v^="u-"]').forEach(c => { if (!bgItem(c.dataset.v)) c.remove(); });
       if (/^u-/.test(cur()) && !bgItem(cur())) pick('');
       drawPrev();
-    }))));
+    }) }, ico('box', 'xs'), ' Хранилище фонов')));
   const grp = G(`Фон (${BG_LIST.length} картинок 4K)`, top, grid, q,
     Row(F('select', 'display.bgFit', 'Как разместить', { options: [['cover', 'Заполнить (по умолчанию)'], ['contain', 'Вписать целиком'], ['fill', 'Растянуть'], ['center', 'По центру'], ['tile', 'Плиткой']], live }),
       F('select', 'display.bgPos', 'Что держать в кадре', { options: [['auto', 'Главное на фото (авто)'], ['center', 'Центр'], ['top', 'Верх'], ['bottom', 'Низ'], ['left', 'Левый край'], ['right', 'Правый край']], live })),

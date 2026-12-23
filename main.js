@@ -660,12 +660,13 @@ ipcMain.handle('ssh:connect', async (_e, tabId, opts) => {
       const auth = /authentication/i.test(err.message);
       const msg = auth ? 'Неверный логин или пароль' : M14.friendlyErr(err);
       if (!settled) done({ ok: false, error: msg, authFailed: auth });
-      else send('ssh:data', tabId, `\r\n\x1b[31m${msg}\x1b[0m\r\n`);
+      else { const c0 = conns.get(tabId); if (c0 && c0.client === client) c0.dropped = true; send('ssh:data', tabId, `\r\n\x1b[31m${msg}\x1b[0m\r\n`); }
     });
     client.on('close', () => {
       if (jump) try { jump.end(); } catch { }
       const c = conns.get(tabId);
-      if (c && c.client === client) { stopMonitor(tabId); stopLog(tabId); conns.delete(tabId); send('ssh:closed', tabId); }
+      // dropped — связь оборвалась (ошибка сети, keepalive), а не «exit» в терминале: вкладка может переподключиться сама
+      if (c && c.client === client) { stopMonitor(tabId); stopLog(tabId); conns.delete(tabId); send('ssh:closed', tabId, c.dropped ? 'drop' : ''); }
       done({ ok: false, error: 'Соединение закрыто' });
     });
     try { client.connect(cfg); } catch (e) { done({ ok: false, error: e.message }); }
@@ -1627,6 +1628,7 @@ const m15ctx = {
   readLog: async () => M14.readLog(), backupNow: t => M14.backupNow('-' + t)
 };
 require('./main15').init(m15ctx);
+require('./main19').init({ ipcMain, extraWins, tabOwner });
 // 1.5.17: уведомление и трей о новой версии, откат, проверка после установки, расписание
 const m16ctx = { ...m15ctx, showWin: () => showWin(),
   setTrayUpdate: v => { trayUpd = v; try { if (tray) { tray.setToolTip(v ? `APEX Term — вышла версия ${v}` : 'APEX Term'); trayRebuild && trayRebuild(); } } catch { } } };

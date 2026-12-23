@@ -85,7 +85,7 @@ console.log('Перевод и история версий');
 
 console.log('Окно программы');
 {
-  const files = ['renderer.js', 'settings-ui.js', 'tools-ui.js', 'f14-server.js', 'f14-core.js', 'f15-term.js', 'f15-ui.js', 'f15-vps.js', 'f15-fun.js', 'f19-bg.js', 'f20-anim.js'].map(f => path.join(root, 'src', f));
+  const files = ['renderer.js', 'settings-ui.js', 'tools-ui.js', 'f14-server.js', 'f14-core.js', 'f15-term.js', 'f15-ui.js', 'f15-vps.js', 'f15-fun.js', 'f19-bg.js', 'f20-anim.js', 'f21.js'].map(f => path.join(root, 'src', f));
   test('скрипты окна: нет повторных объявлений (иначе окно не запустится)', () => {
     const seen = {};
     for (const f of files) { const s = fs.readFileSync(f, 'utf8'); for (const m of s.matchAll(/^(?:(?:async\s+)?function\s*\*?\s*([\w$]+)|(?:const|let|class)\s+([\w$]+))/gm)) (seen[m[1] || m[2]] = seen[m[1] || m[2]] || []).push((m[1] ? 'fn ' : 'lex ') + path.basename(f)); }
@@ -100,7 +100,7 @@ console.log('Окно программы');
     assert(!miss.length, 'не объявлены: ' + miss.join(', '));
   });
   test('index.html: все скрипты есть на диске', () => { const h = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8'); for (const m of h.matchAll(/<script src="([^"]+)"/g)) assert(fs.existsSync(path.join(root, 'src', m[1])), m[1]); });
-  for (const f of [...files, path.join(root, 'src/lib15.js'), path.join(root, 'main.js'), path.join(root, 'main14.js'), path.join(root, 'main15.js'), path.join(root, 'main16.js'), path.join(root, 'main18.js'), path.join(root, 'preload.js')])
+  for (const f of [...files, path.join(root, 'src/lib15.js'), path.join(root, 'main.js'), path.join(root, 'main14.js'), path.join(root, 'main15.js'), path.join(root, 'main16.js'), path.join(root, 'main18.js'), path.join(root, 'main19.js'), path.join(root, 'preload.js')])
     test('синтаксис: ' + path.basename(f), () => { new (require('vm').Script)(fs.readFileSync(f, 'utf8'), { filename: f }); });
 }
 

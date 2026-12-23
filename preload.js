@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld('api', {
   renameFolder: inv('folder:rename'),
   deleteFolder: inv('folder:delete'),
   saveSettings: inv('settings:save'),
+  winOpenTab: inv('win:openTab'), winIsChild: inv('win:isChild'), appMem: inv('app:mem'),
   bgList: inv('bgstore:list'), bgRead: inv('bgstore:read'), bgDownload: inv('bgstore:download'), bgDownloadVideo: inv('bgstore:downloadVideo'), bgImport: inv('bgstore:import'), bgMeta: inv('bgstore:meta'),
   bgOpenFolder: inv('bgstore:openFolder'), bgDelete: inv('bgstore:delete'), bgDeleteKind: inv('bgstore:deleteKind'),
   bgConfirm: inv('bgstore:confirm'), bgConfirmVault: inv('bgstore:confirmVault'), bgConfirmPlain: inv('bgstore:confirmPlain'),

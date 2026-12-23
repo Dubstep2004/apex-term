@@ -27,7 +27,7 @@ async function bmSave(s, list, msg) {
 }
 (() => {
   const bar = $('.sftpbar'); if (!bar) return;
-  const b = h('button', { title: 'Закладки папок (/root, /etc/nginx, свои…)', onclick: e => bookmarksMenu(e.currentTarget) }, '★');
+  const b = h('button', { title: 'Закладки папок (/root, /etc/nginx, свои…)', onclick: e => bookmarksMenu(e.currentTarget) }, ico('star', 'sm'));
   b.className = 'bmbtn';
   const home = bar.querySelector('[data-act="home"]'); home ? home.after(b) : bar.prepend(b);
 })();

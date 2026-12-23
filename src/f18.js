@@ -216,7 +216,7 @@ if (typeof highlightKeywords === 'function') {
 // своя кнопка на панели и горячая клавиша
 (() => {
   const tb = $('#tbFull'); if (!tb) return;
-  const b = h('button', { class: 'tb', id: 'tbStream', title: 'Показ экрана: скрыть IP, логины и пароли для стрима или скриншота (Ctrl+Shift+O)', onclick: () => setStream(!streamOn) }, h('i', { class: 'ico tbemoji' }, '📺'), h('span', {}, 'Показ'));
+  const b = h('button', { class: 'tb', id: 'tbStream', title: 'Показ экрана: скрыть IP, логины и пароли для стрима или скриншота (Ctrl+Shift+O)', onclick: () => setStream(!streamOn) }, ico('tv', ''), h('span', {}, 'Показ'));
   tb.after(b);
   try { if (localStorage.getItem('apex-stream')) setTimeout(() => setStream(true), 1500); } catch { }
 })();
