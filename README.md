@@ -16,7 +16,7 @@
 
 ### [⬇️ Скачать последнюю версию](https://github.com/Dubstep2004/apex-term/releases/latest)
 
-<img src="docs/screenshots/update.png" width="900" alt="APEX Term — терминал, мониторинг и плашка обновления">
+<img src="docs/screenshots/update.jpg" width="900" alt="APEX Term — терминал, мониторинг и плашка обновления">
 
 </div>
 
@@ -57,13 +57,13 @@
 
 | Подсказки к ошибкам | Что значит ошибка и что сделать |
 |:---:|:---:|
-| <img src="docs/screenshots/v15-errors.png" width="440"> | <img src="docs/screenshots/v15-error-help.png" width="440"> |
+| <img src="docs/screenshots/v15-errors.jpg" width="440"> | <img src="docs/screenshots/v15-error-help.jpg" width="440"> |
 | **Коды 2FA в сейфе** | **Уровни и звания** |
-| <img src="docs/screenshots/v15-2fa.png" width="440"> | <img src="docs/screenshots/v15-level.png" width="440"> |
+| <img src="docs/screenshots/v15-2fa.jpg" width="440"> | <img src="docs/screenshots/v15-level.jpg" width="440"> |
 | **Swap в 1 клик** | **Имя сервера и часовой пояс** |
-| <img src="docs/screenshots/v15-swap.png" width="440"> | <img src="docs/screenshots/v15-server-time.png" width="440"> |
+| <img src="docs/screenshots/v15-swap.jpg" width="440"> | <img src="docs/screenshots/v15-server-time.jpg" width="440"> |
 | **Синхронизация между ПК** | **Тетрис и другие игры** |
-| <img src="docs/screenshots/v15-sync.png" width="440"> | <img src="docs/screenshots/v15-tetris.png" width="440"> |
+| <img src="docs/screenshots/v15-sync.jpg" width="440"> | <img src="docs/screenshots/v15-tetris.jpg" width="440"> |
 
 </div>
 
@@ -81,15 +81,15 @@
 
 | Панель файлов | Значки папок и сессий |
 |:---:|:---:|
-| <img src="docs/screenshots/sftp-panel.png" width="440"> | <img src="docs/screenshots/icons.png" width="440"> |
+| <img src="docs/screenshots/sftp-panel.jpg" width="440"> | <img src="docs/screenshots/icons.jpg" width="440"> |
 | **13 типов сессий** | **Расписание cron** |
-| <img src="docs/screenshots/session-types.png" width="440"> | <img src="docs/screenshots/cron.png" width="440"> |
+| <img src="docs/screenshots/session-types.jpg" width="440"> | <img src="docs/screenshots/cron.jpg" width="440"> |
 | **Установка программ в 1 клик** | **Сейф паролей** |
-| <img src="docs/screenshots/installer.png" width="440"> | <img src="docs/screenshots/vault.png" width="440"> |
+| <img src="docs/screenshots/installer.jpg" width="440"> | <img src="docs/screenshots/vault.jpg" width="440"> |
 | **Новогоднее оформление со снегом** | **Объяснить команду** |
-| <img src="docs/screenshots/theme-newyear.png" width="440"> | <img src="docs/screenshots/explain.png" width="440"> |
+| <img src="docs/screenshots/theme-newyear.jpg" width="440"> | <img src="docs/screenshots/explain.jpg" width="440"> |
 | **Права доступа (chmod)** | **Достижения** |
-| <img src="docs/screenshots/sftp-props.png" width="440"> | <img src="docs/screenshots/achievements.png" width="440"> |
+| <img src="docs/screenshots/sftp-props.jpg" width="440"> | <img src="docs/screenshots/achievements.jpg" width="440"> |
 
 </div>
 
@@ -174,23 +174,23 @@ SFTP-браузер с **«Следовать за папкой терминал
 
 | Терминал и мониторинг | Подсказки мониторинга |
 |:---:|:---:|
-| <img src="docs/screenshots/terminal.png" width="440"> | <img src="docs/screenshots/tooltip.png" width="440"> |
+| <img src="docs/screenshots/terminal.jpg" width="440"> | <img src="docs/screenshots/tooltip.jpg" width="440"> |
 | **SFTP: следовать за папкой** | **Редактор с подсветкой** |
-| <img src="docs/screenshots/sftp.png" width="440"> | <img src="docs/screenshots/editor.png" width="440"> |
+| <img src="docs/screenshots/sftp.jpg" width="440"> | <img src="docs/screenshots/editor.jpg" width="440"> |
 | **Стекло синее** | **Synthwave '84 (неон)** |
-| <img src="docs/screenshots/theme-glass.png" width="440"> | <img src="docs/screenshots/theme-synthwave.png" width="440"> |
+| <img src="docs/screenshots/theme-glass.jpg" width="440"> | <img src="docs/screenshots/theme-synthwave.jpg" width="440"> |
 | **Оформления** | **Windows 11 светлая** |
-| <img src="docs/screenshots/themes-new.png" width="440"> | <img src="docs/screenshots/theme-light.png" width="440"> |
+| <img src="docs/screenshots/themes-new.jpg" width="440"> | <img src="docs/screenshots/theme-light.jpg" width="440"> |
 | **Киберпанк** | **Dracula** |
-| <img src="docs/screenshots/theme-cyber.png" width="440"> | <img src="docs/screenshots/theme-dracula.png" width="440"> |
+| <img src="docs/screenshots/theme-cyber.jpg" width="440"> | <img src="docs/screenshots/theme-dracula.jpg" width="440"> |
 | **Инструменты** | **Библиотека команд** |
-| <img src="docs/screenshots/tools.png" width="440"> | <img src="docs/screenshots/library.png" width="440"> |
+| <img src="docs/screenshots/tools.jpg" width="440"> | <img src="docs/screenshots/library.jpg" width="440"> |
 | **Меню сессии** | **Локальный терминал** |
-| <img src="docs/screenshots/session-menu.png" width="440"> | <img src="docs/screenshots/local.png" width="440"> |
+| <img src="docs/screenshots/session-menu.jpg" width="440"> | <img src="docs/screenshots/local.jpg" width="440"> |
 | **Настройки** | **English** |
-| <img src="docs/screenshots/settings.png" width="440"> | <img src="docs/screenshots/english.png" width="440"> |
+| <img src="docs/screenshots/settings.jpg" width="440"> | <img src="docs/screenshots/english.jpg" width="440"> |
 | **SSH-туннели** | **Блокировка** |
-| <img src="docs/screenshots/tunnels.png" width="440"> | <img src="docs/screenshots/lock.png" width="440"> |
+| <img src="docs/screenshots/tunnels.jpg" width="440"> | <img src="docs/screenshots/lock.jpg" width="440"> |
 
 </div>
 
