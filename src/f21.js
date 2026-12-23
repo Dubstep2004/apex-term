@@ -333,9 +333,14 @@
       // раскладываем группы по разделам
       const groups = a.map(x => ({ el: x, cat: catOf(((x.querySelector && x.querySelector('legend')) || {}).textContent || '') }));
       const bar = h('div', { class: 'catbar' });
-      const show = (k, user) => { curCat = k; bar.querySelectorAll('.catchip').forEach(c => c.classList.toggle('sel', c.dataset.k === k)); groups.forEach(g => { g.el.style.display = g.cat === k ? '' : 'none'; }); if (user) { const sb = bar.closest('.setbody'); if (sb) sb.scrollTop = 0; } };
+      const show = (k, user) => { curCat = k; bar.querySelectorAll('.catchip').forEach(c => c.classList.toggle('sel', c.dataset.k === k)); groups.forEach(g => { g.el.style.display = g.cat === k ? '' : 'none'; }); if (user) { const sb = document.querySelector('#dlgSettings .setbody'); if (sb) sb.scrollTop = 0; } };
       CAT.forEach(([k, t]) => { if (groups.some(g => g.cat === k)) bar.append(h('button', { type: 'button', class: 'catchip', 'data-k': k, onclick: () => show(k, true) }, t)); });
-      setTimeout(() => { show(groups.some(g => g.cat === curCat) ? curCat : 'look'); dots(); }, 0);
+      setTimeout(() => {
+        // 1.5.50: полоса стоит на месте под вкладками настроек и не ездит при прокрутке
+        const sb = bar.closest('.setbody');
+        if (sb) { document.querySelectorAll('#dlgSettings .catbar.pinbar').forEach(b => { if (b !== bar) b.remove(); }); bar.classList.add('pinbar'); sb.before(bar); }
+        show(groups.some(g => g.cat === curCat) ? curCat : 'look'); dots();
+      }, 0);
       return [bar, ...a];
     };
   }

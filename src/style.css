@@ -1170,3 +1170,6 @@ table.p14t th.sortable{white-space:nowrap}
 #dlgSettings .settabs{overflow:hidden;scrollbar-width:none}
 #dlgSettings .settabs::-webkit-scrollbar{display:none;height:0}
 #dlgSettings .settab{flex:1 1 0;min-width:0;padding:8px 2px;text-align:center;line-height:1.15}
+/* 1.5.50: полоса разделов «Вида» вынесена из прокрутки — стоит на месте */
+#dlgSettings .catbar.pinbar{position:static;flex:none;margin:0;padding:8px 14px;top:auto;background:var(--bg2);border-bottom:1px solid var(--line);box-shadow:0 4px 8px -6px rgba(0,0,0,.45)}
+[data-fx=glass] #dlgSettings .catbar.pinbar,html.photo #dlgSettings .catbar.pinbar{background:var(--bg2)!important}

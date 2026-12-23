@@ -233,6 +233,7 @@ async function setTab(k) {
     setTabsBuilt = true;
   }
   $$('.settab').forEach(b => b.classList.toggle('sel', b.dataset.set === k));
+  $$('#dlgSettings .catbar.pinbar').forEach(b => b.remove()); // 1.5.50: полоса разделов «Вида» — только во «Вид»
   $$('.setpane').forEach(p => p.hidden = p.id !== 'set-' + k);
   if (BUILD[k]) { const pane = $('#set-' + k); pane.innerHTML = ''; pane.append(...await BUILD[k]()); }
   if (k === 'versions') checkUpdates();
