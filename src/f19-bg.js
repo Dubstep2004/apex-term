@@ -324,7 +324,9 @@ function openBgStore(onChange) {
     const all = BGS.items.slice().sort((a, b) => ((order[a.kind] || 0) - (order[b.kind] || 0)) || String(a.id).localeCompare(b.id));
     const no = all.filter(x => x.kind === 'orig'), nv = all.filter(x => x.kind === 'video'), nw = all.filter(x => /^own/.test(x.kind));
     const sz = a => a.reduce((s, x) => s + x.fsize, 0);
-    const list = flt === 'orig' ? no : flt === 'video' ? nv : flt === 'own' ? nw : all, curV = sub('display').bgPhoto;
+    let list = flt === 'orig' ? no : flt === 'video' ? nv : flt === 'own' ? nw : all; const curV = sub('display').bgPhoto;
+    const bss = sortGet('bgstore', 'kind');
+    if (bss !== 'kind') list = sortBy(list, bss, { date: x => x.date || 0, size: x => x.fsize || 0, name: x => x.name || '' });
     const isCur = it => curV === it.id || (it.kind === 'video' && curV === it.bg && (bgGet('bgKind') || 'photo') === 'video' && it.id === bgVidId(it.bg));
     const pct = n => BGS.total ? Math.max(n ? 2 : 0, Math.round(n / Math.max(BGS.total, 1) * 100)) : 0;
     body.replaceChildren(
@@ -334,7 +336,7 @@ function openBgStore(onChange) {
         h('div', { class: 'small dim' }, `Оригиналы 4K: ${no.length} (${mb(sz(no))}) · Видео: ${nv.length} (${mb(sz(nv))}) · Свои: ${nw.length} (${mb(sz(nw))}) · Встроенные 50 фонов не удаляются`)),
         h('button', { class: 'btn', onclick: () => act(() => api.bgOpenFolder()) }, '🔒 📂 Открыть папку')),
       h('div', { class: 'bgsbar' }, h('i', { style: `width:${pct(sz(no))}%` }), h('i', { class: 'vid', style: `width:${pct(sz(nv))}%` }), h('i', { class: 'own', style: `width:${pct(sz(nw))}%` })),
-      h('div', { class: 'chips bgschips' }, ...[['all', `Все ${all.length}`], ['orig', `Оригиналы ${no.length}`], ['video', `🎬 Видео ${nv.length}`], ['own', `Свои ${nw.length}`]].map(([k, t]) => h('button', { class: 'chip' + (flt === k ? ' sel' : ''), onclick: () => { flt = k; draw(); } }, t))),
+      h('div', { class: 'sortrow' }, h('div', { class: 'chips bgschips' }, ...[['all', `Все ${all.length}`], ['orig', `Оригиналы ${no.length}`], ['video', `🎬 Видео ${nv.length}`], ['own', `Свои ${nw.length}`]].map(([k, t]) => h('button', { class: 'chip' + (flt === k ? ' sel' : ''), onclick: () => { flt = k; draw(); } }, t))), sortSel('bgstore', [['kind', 'По виду'], ['-date', 'Сначала новые'], ['date', 'Сначала старые'], ['-size', 'Сначала тяжёлые'], ['name', 'По названию']], 'kind', () => draw(), 'right')),
       list.length ? h('div', { class: 'bgslist' }, ...list.map(it => h('div', { class: 'bgsrow' + (isCur(it) ? ' cur' : '') },
         h('div', { class: 'bgsthumb' + (/video/.test(it.kind) ? ' isvid' : ''), style: `background-image:${bgCss(it.kind === 'orig' ? `bg/t/${it.id}.webp` : it.kind === 'video' ? `bg/t/${it.bg}.webp` : it.thumb || '')}` }),
         h('div', { class: 'grow bgsinfo' }, h('div', {}, h('b', {}, it.name), isCur(it) ? h('span', { class: 'bgsnow' }, ' ● сейчас стоит') : ''),
@@ -457,7 +459,17 @@ BUILD.display = async function () {
   const card = (v, name, thumb) => h('button', { type: 'button', class: 'bgcard' + (cur() === v ? ' sel' : ''), title: name, 'data-v': v, onclick: () => pick(v), onmouseenter: () => hov(v), onmouseleave: unhov },
     h('div', { class: 'bgthumb', style: thumb ? `background-image:${bgCss(thumb)}` : '' }, thumb ? '' : h('b', {}, '∅')), h('span', {}, name));
   grid.append(card('', 'Без фона', ''));
-  BG_LIST.forEach(b => grid.append(card(b.id, b.name, `bg/t/${b.id}.webp`)));
+  const bgOrder = () => {
+    const m = sortGet('bggrid', 'default'), has = k => id => BGS.items.some(x => x.kind === k && (k === 'orig' ? x.id === id : x.bg === id));
+    const nm = b => window.tr ? tr(b.name) : b.name;
+    if (m === 'name') return BG_LIST.slice().sort((a, b) => ncmp(nm(a), nm(b)));
+    if (m === 'orig') { const f = has('orig'); return BG_LIST.slice().sort((a, b) => (f(b.id) ? 1 : 0) - (f(a.id) ? 1 : 0)); }
+    if (m === 'video') { const f = has('video'); return BG_LIST.slice().sort((a, b) => (f(b.id) ? 1 : 0) - (f(a.id) ? 1 : 0)); }
+    return BG_LIST;
+  };
+  const bgFirst = h('span'); grid.append(bgFirst);
+  const fillBg = () => { grid.querySelectorAll('.bgcard.bgl').forEach(c => c.remove()); let at = bgFirst; for (const b of bgOrder()) { const c = card(b.id, b.name, `bg/t/${b.id}.webp`); c.classList.add('bgl'); at.after(c); at = c; } if (window.i18nApply) i18nApply(grid); };
+  fillBg();
   const own = h('button', { type: 'button', class: 'bgcard', title: 'Своя картинка или видео с компьютера — копия ляжет в зашифрованное хранилище', 'data-v': '__file', onclick: async () => {
     const p = await api.pickFile('Картинка или видео для фона', [{ name: 'Картинки и видео', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'mp4', 'webm'] }, { name: 'Картинки', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }, { name: 'Видео', extensions: ['mp4', 'webm'] }]);
     if (!p) return;
@@ -482,7 +494,8 @@ BUILD.display = async function () {
       if (/^u-/.test(cur()) && !bgItem(cur())) pick('');
       drawPrev();
     }) }, ico('box', 'xs'), ' Хранилище фонов')));
-  const grp = G(`Фон (${BG_LIST.length} картинок 4K)`, top, grid, q,
+  const bgSortEl = sortSel('bggrid', [['default', 'Как в программе'], ['name', 'По названию'], ['orig', 'Скачанные в 4K сверху'], ['video', 'С живым видео сверху']], 'default', () => fillBg(), 'right');
+  const grp = G(`Фон (${BG_LIST.length} картинок 4K)`, top, h('div', { class: 'sortrow' }, h('span', { class: 'grow' }), bgSortEl), grid, q,
     Row(F('select', 'display.bgFit', 'Как разместить', { options: [['cover', 'Заполнить (по умолчанию)'], ['contain', 'Вписать целиком'], ['fill', 'Растянуть'], ['center', 'По центру'], ['tile', 'Плиткой']], live }),
       F('select', 'display.bgPos', 'Что держать в кадре', { options: [['auto', 'Главное на фото (авто)'], ['center', 'Центр'], ['top', 'Верх'], ['bottom', 'Низ'], ['left', 'Левый край'], ['right', 'Правый край']], live })),
     Row(F('range', 'display.bgDim', 'Затемнение', { min: 0, max: 85, step: 5, fmt: v => v + '%', live }), F('range', 'display.bgBlur', 'Размытие', { min: 0, max: 20, fmt: v => v ? v + ' px' : 'нет', live })),

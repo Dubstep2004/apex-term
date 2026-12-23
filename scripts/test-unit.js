@@ -101,7 +101,7 @@ console.log('Перевод и история версий');
 
 console.log('Окно программы');
 {
-  const files = ['renderer.js', 'settings-ui.js', 'tools-ui.js', 'f14-server.js', 'f14-core.js', 'f15-term.js', 'f15-ui.js', 'f15-vps.js', 'f15-fun.js', 'f19-bg.js', 'f20-anim.js', 'f21.js', 'f22.js'].map(f => path.join(root, 'src', f));
+  const files = ['renderer.js', 'settings-ui.js', 'tools-ui.js', 'f14-server.js', 'f14-core.js', 'f15-term.js', 'f15-ui.js', 'f15-vps.js', 'f15-fun.js', 'f19-bg.js', 'f20-anim.js', 'f21.js', 'f22.js', 'f23-sort.js'].map(f => path.join(root, 'src', f));
   test('скрипты окна: нет повторных объявлений (иначе окно не запустится)', () => {
     const seen = {};
     for (const f of files) { const s = fs.readFileSync(f, 'utf8'); for (const m of s.matchAll(/^(?:(?:async\s+)?function\s*\*?\s*([\w$]+)|(?:const|let|class)\s+([\w$]+))/gm)) (seen[m[1] || m[2]] = seen[m[1] || m[2]] || []).push((m[1] ? 'fn ' : 'lex ') + path.basename(f)); }

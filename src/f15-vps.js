@@ -178,7 +178,26 @@ function openVpnInstall() {
       h('div', { class: 'swc' }, h('small', {}, 'Свободно на диске'), h('b', {}, (get('DISK') || '?').replace('G', ' ГБ')))));
     const map = { '3xui': 'x-ui', marzban: 'marzban', remnaeg: ['remnadir', 'remnanodedir'], remna: 'remnawave', remnanode: 'remnanode', docker: 'docker', outline: 'outline' };
     const grid = h('div', { class: 'vpngrid' });
-    for (const p of VPN_PANELS) {
+    const LEVEL = { outline: 0, '3xui': 1, docker: 2, marzban: 3, remnaeg: 4, remna: 5, remnanode: 6 };
+    const FILT = { nodomain: p => (p.tags || []).some(([l]) => /Без домена/.test(l)), nodocker: p => (p.tags || []).some(([l]) => /Без Docker/.test(l)), many: p => /marzban|remna/.test(p.id) };
+    let vflt = sortGet('vpnflt', 'all');
+    const drawCards = () => {
+      grid.innerHTML = '';
+      const m = sortGet('vpn', 'rec');
+      let list = VPN_PANELS.filter(p => vflt === 'all' || (FILT[vflt] && FILT[vflt](p)));
+      const isInst = p => [].concat(map[p.id] || []).some(k => has.has(k));
+      if (m === 'inst') list = list.slice().sort((a, b) => (isInst(b) ? 1 : 0) - (isInst(a) ? 1 : 0));
+      else if (m === 'easy') list = list.slice().sort((a, b) => LEVEL[a.id] - LEVEL[b.id]);
+      else if (m === 'nodomain') list = list.slice().sort((a, b) => (FILT.nodomain(b) ? 1 : 0) - (FILT.nodomain(a) ? 1 : 0));
+      else if (m === 'name') list = list.slice().sort((a, b) => ncmp(a.name, b.name));
+      else list = list.slice().sort((a, b) => ((b.tags || []).some(([, c]) => c === 'rec') ? 1 : 0) - ((a.tags || []).some(([, c]) => c === 'rec') ? 1 : 0));
+      if (!list.length) grid.append(h('div', { class: 'hint' }, 'Нет панелей с таким фильтром'));
+      for (const p of list) drawCard(p);
+      if (window.i18nApply) i18nApply(grid);
+    };
+    const chips = h('div', { class: 'chips' }, ...[['all', 'Все'], ['nodomain', 'Без домена'], ['nodocker', 'Без Docker'], ['many', 'Для многих пользователей']].map(([k, l]) => h('button', { type: 'button', class: 'chip' + (vflt === k ? ' sel' : ''), onclick: e => { vflt = k; sortSet('vpnflt', k); chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('sel', c === e.currentTarget)); drawCards(); } }, l)));
+    box.append(h('div', { class: 'sortrow' }, chips, sortSel('vpn', [['rec', 'Рекомендуемые сверху'], ['inst', 'Установленные сверху'], ['easy', 'От простых к сложным'], ['nodomain', 'Сначала без домена'], ['name', 'По названию']], 'rec', () => drawCards(), 'right')));
+    const drawCard = p => {
       const inst = [].concat(map[p.id] || []).some(k => has.has(k));
       grid.append(h('div', { class: 'vpncard' + (inst ? ' inst' : '') },
         h('div', { class: 'vpnh' }, h('b', {}, p.name), inst ? h('span', { class: 'vpnok' }, '✔ установлено') : null),
@@ -193,7 +212,8 @@ function openVpnInstall() {
             if (!confirm(`Установить ${p.name}?\n\nВыполнится официальная команда установки в терминале — вы увидите весь процесс и сможете отвечать на вопросы скрипта.\n\n${p.cmd}`)) return;
             hideModal('#dlgTool'); runInTerm(t, p.cmd, `Установка ${p.name} в терминале. ${p.after}`); try { ach('installer'); } catch { }
           }, 'ok'))));
-    }
+    };
+    drawCards();
     box.append(h('div', { class: 'p14bar', style: 'margin:4px 0 8px' }, btn('📖 Перед установкой — прочитай', () => openVpnGuide(null, t)), h('span', { class: 'dim small' }, 'У каждой панели есть своя инструкция — кнопка «📖 Инструкция» на карточке.')));
     box.append(grid, h('p', { class: 'hint small left' }, 'Команды берутся с официальных страниц проектов (Remnawave — скрипты сообщества: eGames и запасной DigneZzZ). AmneziaWG ставится из приложения Amnezia на ПК — оно само подключается к серверу по SSH.'));
   });

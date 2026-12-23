@@ -111,6 +111,40 @@ const connectedIds = () => new Set([...tabs.values()].filter(t => t.status === '
 const sessIcon = s => ({ browser: 'globe', sftp: 'sftp', telnet: 'telnet', rdp: 'rdp', vnc: 'vnc', ftp: 'ftp', serial: 'serial', file: 'file', shell: 'shell', mosh: 'mosh', s3: 's3', wsl: 'wsl' }[s.type] || 'key');
 function folderIcon(f) { return (set().folderColors || {})[f] === 'red' ? 'folderred' : 'folder'; }
 
+// ================== СОРТИРОВКА (1.5.47): запоминается для каждого списка ==================
+const ncmp = (a, b) => String(a || '').localeCompare(String(b || ''), 'ru', { numeric: true, sensitivity: 'base' });
+function sortGet(k, def) { try { return ((set().sorts || {})[k]) || def; } catch { return def; } }
+async function sortSet(k, v) { await saveSettings({ sorts: { ...(set().sorts || {}), [k]: v } }); }
+// выпадающий список «⇅ сортировка»: opts = [[значение, подпись], …]
+function sortSel(k, opts, def, onChange, cls = '') {
+  const sel = h('select', { class: 'sortsel', title: 'Сортировка' }, ...opts.map(([v, l]) => h('option', { value: v }, l)));
+  sel.value = sortGet(k, def); if (sel.selectedIndex < 0) sel.value = def;
+  sel.onchange = async () => { await sortSet(k, sel.value); onChange(sel.value); };
+  return h('label', { class: 'sortbox ' + cls, title: 'Сортировка — запоминается' }, h('span', { class: 'sorti' }, '⇅'), sel);
+}
+// заголовки таблицы, по которым можно сортировать кликом (▲/▼ как в SFTP)
+function sortHead(ths, k, def, onChange) {
+  const cur = () => sortGet(k, def); // «ключ» или «-ключ» (по убыванию)
+  const paint = () => ths.forEach(th => { const c = cur(), key = c.replace(/^-/, ''); th.classList.toggle('sorted', th.dataset.sort === key); th.dataset.dir = c.startsWith('-') ? '▼' : '▲'; });
+  ths.forEach(th => { if (!th.dataset.sort) return; th.classList.add('sortable'); th.onclick = async () => { const c = cur(), key = c.replace(/^-/, ''); await sortSet(k, key === th.dataset.sort && !c.startsWith('-') ? '-' + key : th.dataset.sort); paint(); onChange(cur()); }; });
+  paint();
+}
+function sortBy(list, spec, getters) {
+  const desc = spec.startsWith('-'), key = spec.replace(/^-/, ''), g = getters[key];
+  if (!g) return list;
+  return list.slice().sort((a, b) => { const x = g(a), y = g(b); const r = typeof x === 'number' && typeof y === 'number' ? x - y : ncmp(x, y); return desc ? -r : r; });
+}
+// сессии слева
+const TREE_SORTS = [['name', 'По имени'], ['recent', 'Недавние сверху'], ['freq', 'Частые сверху'], ['online', 'Доступные сверху'], ['host', 'По IP / адресу'], ['type', 'По типу']];
+function sessCmp() {
+  const m = sortGet('tree', 'name'), st = set().stats || {}, nm = (a, b) => ncmp(a.name || a.host, b.name || b.host);
+  if (m === 'recent') { const rec = set().recent || []; const r = s => { const i = rec.indexOf(s.id); return i < 0 ? 1e9 - ((st[s.id] || {}).last || 0) / 1e4 : i; }; return (a, b) => r(a) - r(b) || nm(a, b); }
+  if (m === 'freq') return (a, b) => ((st[b.id] || {}).n || 0) - ((st[a.id] || {}).n || 0) || nm(a, b);
+  if (m === 'online') { const on = connectedIds(), SS = typeof STATUS !== 'undefined' ? STATUS : {}; const sc = s => on.has(s.id) ? 0 : typeof SS[s.id] === 'number' ? 1 : SS[s.id] === false ? 3 : 2; return (a, b) => sc(a) - sc(b) || nm(a, b); }
+  if (m === 'host') { const ip = s => String(s.host || s.url || '').replace(/\d+/g, d => d.padStart(3, '0')); return (a, b) => ncmp(ip(a), ip(b)) || nm(a, b); }
+  if (m === 'type') return (a, b) => ncmp(a.type || 'ssh', b.type || 'ssh') || nm(a, b);
+  return nm;
+}
 function renderTree() {
   const tree = $('#tree'); tree.innerHTML = '';
   const on = connectedIds();
@@ -121,7 +155,7 @@ function renderTree() {
   if (q) {
     const found = S.sessions.filter(s => [s.name, s.host, s.url, s.folder, s.note].join(' ').toLowerCase().includes(q));
     if (!found.length) tree.append(h('div', { class: 'hint small' }, 'Ничего не найдено. Enter — подключиться к этому адресу.'));
-    for (const s of found) tree.append(sessNode(s, 1, on));
+    for (const s of found.sort(sessCmp())) tree.append(sessNode(s, 1, on));
     return fillFolderList();
   }
   const walk = (parent, depth) => {
@@ -134,7 +168,7 @@ function renderTree() {
       tree.append(n);
       if (!col) walk(f, depth + 1);
     }
-    for (const s of S.sessions.filter(x => (x.folder || '') === parent).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true }))) tree.append(sessNode(s, depth, on));
+    for (const s of S.sessions.filter(x => (x.folder || '') === parent).sort(sessCmp())) tree.append(sessNode(s, depth, on));
   };
   walk('', 1);
   fillFolderList();
@@ -839,7 +873,7 @@ async function sftpLoad(t, dir) {
   t.sftpHist = [r.path, ...(t.sftpHist || []).filter(x => x !== r.path)].slice(0, 12);
   t.sftpItems = r.items; sftpRender(t);
 }
-let sftpSort = { k: 'name', d: 1 };
+let sftpSort = (() => { try { return set().sorts && set().sorts.sftpk ? { k: set().sorts.sftpk, d: set().sorts.sftpd || 1 } : { k: 'name', d: 1 }; } catch { return { k: 'name', d: 1 }; } })();
 function sftpRender(t) {
   const list = $('#sftpList'); list.innerHTML = '';
   const { k, d } = sftpSort;
@@ -850,7 +884,7 @@ function sftpRender(t) {
   const dirs = items.filter(x => x.dir).length, files = items.length - dirs, size = items.reduce((a, x) => a + (x.dir ? 0 : x.size || 0), 0);
   $('#sftpCount').textContent = `📁 ${dirs}  ·  📄 ${files}${files ? '  ·  ' + fmtBytes(size) : ''}`;
 }
-$$('.sftphead span').forEach(x => x.onclick = () => { sftpSort = { k: x.dataset.sort, d: sftpSort.k === x.dataset.sort ? -sftpSort.d : (x.dataset.sort === 'name' ? 1 : -1) }; const t = sftpTab(); if (t) sftpRender(t); });
+$$('.sftphead span').forEach(x => x.onclick = () => { sftpSort = { k: x.dataset.sort, d: sftpSort.k === x.dataset.sort ? -sftpSort.d : (x.dataset.sort === 'name' ? 1 : -1) }; saveSettings({ sorts: { ...(set().sorts || {}), sftpk: sftpSort.k, sftpd: sftpSort.d } }); const t = sftpTab(); if (t) sftpRender(t); });
 const FT = {
   img: [/\.(png|jpe?g|gif|webp|bmp|svg|ico|avif|tiff?)$/i, '#a855f7'], vid: [/\.(mp4|webm|mkv|mov|avi|m4v|ogv)$/i, '#ef4444'], aud: [/\.(mp3|ogg|wav|m4a|flac|opus|aac)$/i, '#ec4899'],
   arc: [/\.(zip|tar|gz|tgz|bz2|xz|7z|rar|zst|deb|rpm|iso)$/i, '#b7791f'], code: [/\.(js|mjs|ts|py|sh|bash|go|rb|php|c|cpp|h|java|rs|lua|pl|kt|swift|cs)$/i, '#2e86de'],
@@ -1250,8 +1284,12 @@ async function openTunnels() {
   showModal('#dlgTunnels');
 }
 function tunReset() { tunEdit = null; $('#tunLocal').value = ''; $('#tunRPort').value = ''; $('#tunRHost').value = '127.0.0.1'; $('#tunName').value = ''; $('#tunAuto').checked = false; $('#tunLegend').textContent = 'Новый туннель'; $('#tunSave').textContent = '＋ Добавить'; }
+let tunLast = [];
 function renderTunnels(list) {
   const tb = $('#tunList'); if (!tb) return; tb.innerHTML = '';
+  tunLast = list;
+  const ths = $$('.tuntable thead th'); if (ths.length && !ths[1].dataset.sort) { ['status', 'name', 'server', 'port', 'dest', 'auto'].forEach((k, i) => { ths[i].dataset.sort = k; }); sortHead(ths, 'tunnels', 'name', () => renderTunnels(tunLast)); }
+  list = sortBy(list, sortGet('tunnels', 'name'), { status: t => ({ on: 0, wait: 1 })[t.status] ?? 2, name: t => t.name, server: t => (S.sessions.find(x => x.id === t.sessionId) || {}).name || '', port: t => +t.localPort || 0, dest: t => `${t.remoteHost}:${t.remotePort}`, auto: t => t.auto ? 0 : 1 });
   if (!list.length) tb.append(h('tr', {}, h('td', { colspan: 7, class: 'hint small' }, 'Туннелей пока нет — добавьте ниже.')));
   for (const t of list) {
     const s = S.sessions.find(x => x.id === t.sessionId);

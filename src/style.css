@@ -1148,3 +1148,14 @@ html.noblur[data-fx=glass] #menubar,html.noblur[data-fx=glass] #toolbar,html.nob
 /* 1.5.46: строка мониторинга без анимаций */
 #status,#status *{transition:none!important;animation:none!important}
 #sttip,#sttip.tipin{animation:none!important;transition:none!important}
+/* 1.5.47: сортировка */
+.sortbox{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);white-space:nowrap}
+.sortbox .sorti{font-size:13px;opacity:.8}
+.sortsel{padding:2px 6px;height:24px;background:var(--input);color:var(--text);border:1px solid var(--line);border-radius:4px;font-size:12px;cursor:pointer}
+.sortrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.sortrow>.chips{flex:1;margin:0}
+.sortbox.right{margin-left:auto}
+#treeSort{display:flex;justify-content:flex-end;padding:4px 6px 2px;border-bottom:1px solid var(--line)}
+#treeSort .sortbox{width:100%}#treeSort .sortsel{flex:1;min-width:0}
+th.sortable{cursor:pointer;user-select:none}th.sortable:hover{color:var(--acc)}
+th.sortable.sorted::after{content:' ' attr(data-dir);font-size:10px}

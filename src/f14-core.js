@@ -155,7 +155,9 @@ async function openVault() {
   const listBox = h('div', { class: 'vlist' });
   const render = async () => {
     const all = await api.vaultList(); listBox.innerHTML = '';
-    const list = all.filter(v => !q || [v.title, v.login, v.url, v.note].join(' ').toLowerCase().includes(q));
+    const idx = new Map(all.map((v, i) => [v.id, i]));
+    const list = sortBy(all.filter(v => !q || [v.title, v.login, v.url, v.note].join(' ').toLowerCase().includes(q)), sortGet('vault', 'added'),
+      { name: v => v.title || '', added: v => idx.get(v.id), '-added': v => idx.get(v.id), kind: v => ({ password: 0, key: 1, token: 2, note: 3 })[v.kind] ?? 9, totp: v => v.hasTotp ? 0 : 1 });
     if (!all.length) listBox.append(h('div', { class: 'hint' }, 'Сейф пуст. Добавьте пароли от панелей, почты, API-ключи — они шифруются так же, как пароли серверов.'));
     for (const v of list) {
       const sec = h('code', { class: 'vsec' }, v.hasSecret ? '••••••••' : '—');
@@ -170,7 +172,7 @@ async function openVault() {
     }
   };
   const search = h('input', { placeholder: '🔍 Поиск', oninput: () => { q = search.value.trim().toLowerCase(); render(); } });
-  toolDialog('🔐 Сейф паролей и ключей', h('div', { class: 'p14bar' }, search, h('span', { class: 'grow' }), h('button', { class: 'btn ok', onclick: () => vaultEdit({}, render) }, '＋ Добавить'), h('button', { class: 'btn', onclick: () => toolPassgen() }, '🎲 Генератор')),
+  toolDialog('🔐 Сейф паролей и ключей', h('div', { class: 'p14bar' }, search, sortSel('vault', [['added', 'Сначала старые'], ['-added', 'Сначала новые'], ['name', 'По названию'], ['kind', 'По типу'], ['totp', 'С 2FA сверху']], 'added', () => render()), h('span', { class: 'grow' }), h('button', { class: 'btn ok', onclick: () => vaultEdit({}, render) }, '＋ Добавить'), h('button', { class: 'btn', onclick: () => toolPassgen() }, '🎲 Генератор')),
     h('p', { class: 'hint small left' }, S.hasMaster ? '🔒 Защищено мастер-паролем.' : '⚠ Мастер-пароль не задан — сейф зашифрован только средствами Windows. Рекомендуем задать: Настройки → Защита.'), listBox);
   render();
   $('#dlgTool').addEventListener('closed', () => api.vaultClosed().catch(() => { }), { once: true });
@@ -521,7 +523,12 @@ BUILD.display = async function () {
   const fill = () => {
     grid.innerHTML = '';
     const ok = t => flt === 'all' || (flt === 'dark' && t.dark) || (flt === 'light' && !t.dark) || (flt === 'season' && t.season) || (flt === 'my' && t.custom) || (flt === 'new' && t.isNew) || t.fx === flt;
-    const list = THEMES_LIST.filter(ok);
+    const tsort = sortGet('themes', 'default'), lum = c => { const m = String(c || '').match(/#([0-9a-f]{6})/i); if (!m) return 0.5; const n = parseInt(m[1], 16); return (((n >> 16) & 255) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11) / 255; };
+    let list = THEMES_LIST.filter(ok);
+    if (tsort === 'name') list = list.slice().sort((a, b) => ncmp(window.tr ? tr(a.name) : a.name, window.tr ? tr(b.name) : b.name));
+    else if (tsort === 'new') list = list.slice().sort((a, b) => (b.isNew ? 1 : 0) - (a.isNew ? 1 : 0));
+    else if (tsort === 'dark') list = list.slice().sort((a, b) => lum(a.ui.bg) - lum(b.ui.bg));
+    else if (tsort === 'light') list = list.slice().sort((a, b) => lum(b.ui.bg) - lum(a.ui.bg));
     if (flt === 'my') grid.append(h('button', { type: 'button', class: 'themecard newtheme', onclick: () => themeEditor() }, h('div', { class: 'tprev' }, '＋'), h('span', { class: 'tname' }, 'Создать своё')));
     list.forEach(t => grid.append(card(t)));
     if (!list.length && flt !== 'my') grid.append(h('div', { class: 'hint' }, 'Нет оформлений в этой группе'));
@@ -529,8 +536,9 @@ BUILD.display = async function () {
   };
   const chips = h('div', { class: 'chips' }, FILTERS.map(([k, l]) => h('button', { type: 'button', class: 'chip' + (k === flt ? ' sel' : ''), onclick: e => { flt = BUILD.display.flt = k; $$('.chips .chip').forEach(x => x.classList.toggle('sel', x === e.currentTarget)); fill(); } }, l, h('small', {}, ' ' + (k === 'all' ? THEMES_LIST.length : THEMES_LIST.filter(t => k === 'dark' ? t.dark : k === 'light' ? !t.dark : k === 'season' ? t.season : k === 'my' ? t.custom : k === 'new' ? t.isNew : t.fx === k).length)))));
   fill();
+  const tsel = sortSel('themes', [['default', 'Как в программе'], ['name', 'По названию'], ['new', 'Сначала новые'], ['dark', 'Сначала тёмные'], ['light', 'Сначала светлые']], 'default', () => fill(), 'right');
   return [
-    G(`Оформление (${THEMES_LIST.length} вариантов)`, chips, grid,
+    G(`Оформление (${THEMES_LIST.length} вариантов)`, h('div', { class: 'sortrow' }, chips, tsel), grid,
       Row(Btn('🖌 Создать своё оформление', () => themeEditor()), Btn('↺ Вернуть как было', () => { draft = Object.fromEntries(Object.entries(draft).filter(([k]) => k !== 'display.theme')); previewTheme(); setTab('display'); })),
       Hint('Клик по карточке — предпросмотр сразу, без сохранения. «Отмена» или «Вернуть как было» — откатить. Своё оформление: правый клик по нему — изменить.')),
     G('Анимация и эффекты',
