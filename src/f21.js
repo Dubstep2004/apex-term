@@ -260,6 +260,43 @@
     };
   }
 
+  // ============ 1.5.40: фон терминала совпадает с цветом его оформления (без чёрных полос по краям) ============
+  const syncTermBg = t => { try { if (!t || !t.term || !t.wrap) return; const bg = (t.term.options.theme || {}).background; if (bg && !/rgba\(\s*0,\s*0,\s*0,\s*0\s*\)/.test(bg) && !t.wrap.classList.contains('hasbg')) t.wrap.style.backgroundColor = bg; else t.wrap.style.removeProperty('background-color'); } catch { } };
+  const syncAllTermBg = () => { for (const t of tabs.values()) syncTermBg(t); };
+  window.syncAllTermBg = syncAllTermBg;
+  if (typeof setStatus === 'function') { const _ss2 = setStatus; setStatus = function (t) { const r0 = _ss2.apply(this, arguments); syncTermBg(t); return r0; }; }
+  if (typeof applyUI === 'function') { const _au2 = applyUI; applyUI = function () { const r0 = _au2.apply(this, arguments); setTimeout(syncAllTermBg, 50); return r0; }; }
+  if (window.T15 && T15.applyBgAll) { const _ab = T15.applyBgAll; T15.applyBgAll = function () { const r0 = _ab.apply(this, arguments); syncAllTermBg(); return r0; }; }
+  document.getElementById('setOk') && document.getElementById('setOk').addEventListener('click', () => setTimeout(syncAllTermBg, 300));
+
+  // ============ 1.5.40: скорость — видеокарта и «тормозит?» ============
+  if (!CHILD) whenReady(async () => {
+    try {
+      const g = await api.gpuStatus();
+      const soft = !g || !/enabled/.test(String(g.gpu_compositing || '')) ;
+      document.documentElement.classList.toggle('noblur', soft);
+    } catch { }
+    // замер плавности на главном экране: если кадры идут медленно — предложить лёгкий режим (не чаще раза в день)
+    setTimeout(() => {
+      if (sub('display').lite || document.hidden) return;
+      let last = 0; try { last = +localStorage.getItem('apex-slowhint') || 0; } catch { }
+      if (Date.now() - last < 86400000) return;
+      const times = []; let prev = performance.now(), n = 0;
+      const step = now => { times.push(now - prev); prev = now; if (++n < 90) requestAnimationFrame(step); else done(); };
+      const done = () => {
+        if (document.hidden) return;
+        times.sort((a, b) => a - b); const med = times[Math.floor(times.length / 2)];
+        if (med < 30) return;
+        try { localStorage.setItem('apex-slowhint', String(Date.now())); } catch { }
+        const t = h('div', { class: 'slowhint' }, h('span', {}, '🐢 Программа подтормаживает на этом ПК (' + Math.round(1000 / med) + ' кадров/сек).'),
+          h('button', { class: 'btn small', onclick: () => { t.remove(); setLite(true); } }, '🪶 Включить лёгкий режим'),
+          h('button', { class: 'btn small', onclick: () => t.remove() }, 'Не надо'));
+        document.body.append(t); setTimeout(() => t.remove(), 20000);
+      };
+      requestAnimationFrame(step);
+    }, 9000);
+  });
+
   // ============ 34: «Вид» по разделам ============
   const CAT = [['look', '🎨 Оформление'], ['bg', '🖼 Фон'], ['anim', '✨ Анимации и скорость'], ['font', '🔤 Шрифт и размер']];
   const catOf = lg => /^Фон|Живые обои|Анимированный фон|Сезон|Праздник/i.test(lg) ? 'bg'

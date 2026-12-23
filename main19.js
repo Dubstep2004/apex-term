@@ -39,6 +39,8 @@ function init(ctx) {
     return { ok: true };
   });
   ipcMain.handle('win:isChild', e => { const w = BrowserWindow.fromWebContents(e.sender); return !!(w && ctx.extraWins.has(w)); });
+  // 1.5.40: работает ли видеокарта (если нет — размытие «стекла» только тормозит)
+  ipcMain.handle('gpu:status', () => { try { return app.getGPUFeatureStatus(); } catch { return {}; } });
   // 26: сколько памяти занимает программа (все процессы)
   ipcMain.handle('app:mem', () => {
     try { const kb = app.getAppMetrics().reduce((s, m) => s + ((m.memory && m.memory.workingSetSize) || 0), 0); return { ok: true, mb: Math.round(kb / 1024) }; }

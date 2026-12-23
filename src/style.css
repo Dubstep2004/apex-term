@@ -885,7 +885,7 @@ html.photo.light .photobg::after{background:rgba(255,255,255,calc(var(--dim,.35)
 .bgsdanger{background:#c62828!important;color:#fff!important;border-color:#c62828!important}
 
 /* 1.5.33: анимации — логотип, плавная смена фона, кнопки и окна (выключаются: Настройки → Вид → «Плавные анимации») */
-.brand .ico-logo{position:relative;overflow:hidden;border-radius:22%;animation:logoIn .7s cubic-bezier(.2,.9,.3,1.2) both,logoGlow 3s ease-in-out 1s infinite;transition:transform .25s cubic-bezier(.2,.9,.3,1.4)}
+.brand .ico-logo{position:relative;overflow:hidden;border-radius:22%;animation:logoIn .7s cubic-bezier(.2,.9,.3,1.2) both;transition:transform .25s cubic-bezier(.2,.9,.3,1.4)}
 .brand .ico-logo:hover{transform:scale(1.08) rotate(-4deg)}
 .brand .ico-logo::before{content:'';position:absolute;top:-25%;bottom:-25%;left:0;width:45%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.8),transparent);transform:translateX(-160%) skewX(-18deg);animation:logoShine 3.6s ease-in-out .9s infinite}
 .brand .ico-logo::after{content:'';position:absolute;left:33.6%;top:78.6%;width:14.4%;height:4.8%;border-radius:1px;animation:logoCur 1s steps(1) infinite}
@@ -940,7 +940,7 @@ html.photo.light .photobg::after{background:rgba(255,255,255,calc(var(--dim,.35)
 .node.tin{animation:nodeIn .22s ease-out both}
 @keyframes nodeIn{from{opacity:0;transform:translateY(-6px)}}
 .node.tout{transition:opacity .12s,transform .12s;opacity:0;transform:translateY(-6px)}
-.node .dot.on{animation:dotPulse 2.2s ease-in-out infinite}
+.node .dot.on{box-shadow:0 0 5px #3ddc84}
 @keyframes dotPulse{0%,100%{box-shadow:0 0 3px #3ddc84}50%{box-shadow:0 0 0 3px rgba(61,220,132,.18),0 0 9px #3ddc84}}
 .node.nodeok{animation:nodeOk 1s ease-out}
 @keyframes nodeOk{0%{background:rgba(61,220,132,.35)}100%{background:transparent}}
@@ -1083,3 +1083,10 @@ html.childwin #tbExit{display:none}
 [data-fx=glass] .dlg .dlgbody,[data-fx=glass] .setpane,[data-fx=glass] #dlgSettings .settabs{background:transparent}
 [data-fx=glass] .modal.show,html.photo .modal.show{background:rgba(0,0,0,.5)}
 html.photo .dlg,html.photo #ctx{background:var(--bg2)!important}
+
+/* 1.5.40: скорость — без бесконечных анимаций тени (они перерисовывают окно каждый кадр);
+   слабая/программная видеокарта — без размытия «стекла» */
+html.noblur *,html.noblur *::before,html.noblur *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.noblur[data-fx=glass] #menubar,html.noblur[data-fx=glass] #toolbar,html.noblur[data-fx=glass] #side,html.noblur[data-fx=glass] #sideRail,html.noblur[data-fx=glass] #tabs,html.noblur[data-fx=glass] #status,html.noblur[data-fx=glass] #footer,html.noblur[data-fx=glass] #quick{background:color-mix(in srgb,var(--bg2) 82%,transparent)!important}
+.slowhint{position:fixed;right:16px;bottom:44px;z-index:120;display:flex;gap:10px;align-items:center;padding:10px 14px;border-radius:10px;background:var(--bg2);border:1px solid #f0a04b;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:13px;max-width:560px;flex-wrap:wrap}
+.xterm .xterm-viewport{background-color:transparent!important}
