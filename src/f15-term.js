@@ -71,14 +71,17 @@ api.onData((id, d) => {
   const t = tabs.get(id); if (!t || !t.term) return;
   // ищем ошибки только в свежем выводе, не в том, что печатает сам пользователь
   if (t.cmdStart && d.length < 20000) { const info = L15.explainError(d); if (info) errChip(t, info); }
+  t.lastData = Date.now();
   if (t.cmdStart) { try { if (t.term.buffer.active.type === 'alternate') t.usedAlt = true; } catch { } clearTimeout(t.promptTimer); t.promptTimer = setTimeout(() => checkPrompt(t), 350); }
 });
 function lineAtCursor(t) { try { const b = t.term.buffer.active; const l = b.getLine(b.baseY + b.cursorY); return l ? l.translateToString(true) : ''; } catch { return ''; } }
 const PROMPT_RE = /(?:[$#%>❯➜]|\]\$|\]#)\s?$/;
 function fmtDur15(ms) { const s = Math.round(ms / 1000); return s < 60 ? `${s} с` : s < 3600 ? `${Math.floor(s / 60)} мин ${s % 60} с` : `${Math.floor(s / 3600)} ч ${Math.floor(s % 3600 / 60)} мин`; }
-function checkPrompt(t) {
+// 1.5.50: программа ждёт ввода (меню скрипта, «[Y/n]», «Пароль:») — это уже не «выполняется»
+const WAIT_RE = /(?:[$#%>❯➜:?»]|\]\$|\]#|\[[YyNn]\/[YyNn]\]|\([YyNn]\/[YyNn]\))\s?$/;
+function checkPrompt(t, loose) {
   if (!t.cmdStart) return;
-  if (!PROMPT_RE.test(lineAtCursor(t))) return;
+  if (!(loose ? WAIT_RE : PROMPT_RE).test(lineAtCursor(t))) return;
   const ms = Date.now() - t.cmdStart; const cmd = t.cmdText || 'команда';
   t.cmdStart = 0; timerBadge(t, 0);
   const min = (tcfg().timerMin || 10) * 1000;
@@ -98,14 +101,22 @@ function timerBadge(t, on) {
   let b = t.wrap.querySelector('.cmdtimer');
   clearInterval(t.timerTick);
   if (!on) { if (b) b.remove(); return; }
-  if (!b) { b = h('div', { class: 'cmdtimer', title: 'Сколько выполняется команда' }); t.wrap.append(b); }
-  const upd = () => { const ms = Date.now() - (t.cmdStart || Date.now()); b.textContent = '⏱ ' + fmtDur15(ms); b.hidden = ms < 3000; };
+  if (!b) { b = h('div', { class: 'cmdtimer', title: 'Сколько выполняется команда. Клик — скрыть' }); t.wrap.append(b); }
+  b.onclick = () => { t.cmdStart = 0; timerBadge(t, 0); };
+  const upd = () => {
+    // вкладка отключилась — команды больше нет
+    if (t.status && t.status !== 'on' && t.status !== 'wait') { t.cmdStart = 0; return timerBadge(t, 0); }
+    // вывода нет 2 секунды, а курсор на приглашении или на вопросе — команда закончилась или ждёт ответа
+    if (t.cmdStart && Date.now() - (t.lastData || 0) > 2000) { checkPrompt(t, true); if (!t.cmdStart) return; }
+    const ms = Date.now() - (t.cmdStart || Date.now()); b.textContent = '⏱ ' + fmtDur15(ms); b.hidden = ms < 3000;
+  };
   upd(); t.timerTick = setInterval(upd, 1000);
 }
 function onUserInput(t, d) {
   if (d === '\r' && t.status === 'on') {
     const line = lineAtCursor(t).replace(/^.*?(?:[$#%>❯➜]|\]\$|\]#)\s/, '').trim();
     if (!line) return;
+    if (/^(?:clear|reset|exit|logout|cls)\b/.test(line)) { t.cmdStart = 0; timerBadge(t, 0); return; }
     t.cmdStart = Date.now(); t.cmdText = line; t.usedAlt = false;
     if (tcfg().cmdTimer !== false) timerBadge(t, 1);
     if (window.XP) XP.add('cmd');
