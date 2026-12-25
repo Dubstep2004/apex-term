@@ -1628,7 +1628,7 @@ const m15ctx = {
   readLog: async () => M14.readLog(), backupNow: t => M14.backupNow('-' + t)
 };
 require('./main15').init(m15ctx);
-require('./main19').init({ ipcMain, extraWins, tabOwner, openEdits: () => extEdits.size });
+require('./main19').init({ ipcMain, extraWins, tabOwner, openEdits: () => extEdits.size, getSftp: id => getSftp(id) });
 // 1.5.17: уведомление и трей о новой версии, откат, проверка после установки, расписание
 const m16ctx = { ...m15ctx, showWin: () => showWin(),
   setTrayUpdate: v => { trayUpd = v; try { if (tray) { tray.setToolTip(v ? `APEX Term — вышла версия ${v}` : 'APEX Term'); trayRebuild && trayRebuild(); } } catch { } } };

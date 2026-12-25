@@ -1173,3 +1173,19 @@ table.p14t th.sortable{white-space:nowrap}
 /* 1.5.50: полоса разделов «Вида» вынесена из прокрутки — стоит на месте */
 #dlgSettings .catbar.pinbar{position:static;flex:none;margin:0;padding:8px 14px;top:auto;background:var(--bg2);border-bottom:1px solid var(--line);box-shadow:0 4px 8px -6px rgba(0,0,0,.45)}
 [data-fx=glass] #dlgSettings .catbar.pinbar,html.photo #dlgSettings .catbar.pinbar{background:var(--bg2)!important}
+/* 1.5.53: корзина сервера */
+#sftpTrashBtn{position:relative;width:auto!important;padding:0 5px;display:inline-flex;align-items:center;gap:3px}
+#sftpTrashBtn .trashsz{font-size:10.5px;color:var(--dim);white-space:nowrap}
+.trashsum{display:flex;align-items:center;gap:12px;padding:10px 12px;margin-bottom:8px;border-radius:8px;background:var(--bg3);border:1px solid var(--line)}
+.trashsum .big{font-size:20px;font-weight:700}
+td.warnc{color:#f0b429}
+/* 1.5.53: переезд VPN */
+.mgsteps{display:flex;gap:6px;margin-bottom:14px}
+.mgs{flex:1;display:flex;align-items:center;gap:7px;padding:7px 9px;border-radius:7px;background:var(--bg3);border:1px solid var(--line);color:var(--dim);font-size:12.5px}
+.mgs b{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--line);color:var(--text);font-size:11px;flex:none}
+.mgs.on{border-color:var(--acc);color:var(--text)}.mgs.on b{background:var(--acc);color:#fff}.mgs.done b{background:#3ddc84;color:#06240f}
+.mgsrv{display:grid;grid-template-columns:1fr 40px 1fr;gap:10px;align-items:start;margin-bottom:12px}
+.mgcard{padding:12px;border-radius:9px;background:var(--bg3);border:1px solid var(--line);min-width:0}.mgcard h4{margin:0 0 6px}
+.mgarrow{text-align:center;font-size:24px;color:var(--acc);padding-top:30px}
+.dnsrow{display:grid;grid-template-columns:minmax(120px,1.3fr) 1fr 24px 1fr 110px;gap:8px;align-items:center;padding:8px 10px;border-radius:7px;background:var(--bg3);border:1px solid var(--line);margin-bottom:6px;font-family:Consolas,monospace;font-size:12.5px}
+.dnsrow>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -518,9 +518,14 @@ sftpDelete = async function (t, f) {
   if (!canExec(t) || sub('ssh').trash === false) return _sftpDelete14(t, f);
   if (!confirm(`Переместить «${f.name}» в корзину?\n(восстановить: правый клик в файлах → «Корзина»)`)) return;
   const r = await api.srvExec(t.id, `T=$HOME/.apex-trash; mkdir -p "$T"; id=$(date +%s)_$$; mv ${Q(f.full)} "$T/$id" && printf '%s|%s\\n' "$id" ${Q(f.full)} >> "$T/.index"`);
+  setTimeout(() => window.trashSize && trashSize(t), 300);
   if (r.code !== 0) { if (confirm('В корзину не получилось (' + (r.err || '').trim() + '). Удалить насовсем?')) return _sftpDelete14(t, { ...f, __force: true }); return; }
   toast('🗑 Перемещено в корзину'); sftpLoad(t, t.sftpPath);
 };
+// 1.5.53: размер корзины на кнопке в SFTP
+window.trashBadge = (t, bytes) => { t.trashBytes = bytes; const b = document.querySelector('#sftpTrashBtn .trashsz'); if (!b || (typeof sftpTab === 'function' && sftpTab() !== t)) return; b.hidden = !bytes; b.textContent = bytes ? fmtBytes(bytes) : ''; document.getElementById('sftpTrashBtn').title = bytes ? `Корзина сервера: ${fmtBytes(bytes)}` : 'Корзина сервера (пусто)'; };
+window.trashSize = async t => { if (!canExec(t) || sub('ssh').trash === false) return; const r = await api.srvExec(t.id, 'du -sb "$HOME/.apex-trash" 2>/dev/null | cut -f1').catch(() => null); if (r) trashBadge(t, +((r.out || '').trim()) || 0); };
+window.sftpTrash = sftpTrash;
 async function sftpTrash(t) {
   if (!canExec(t)) return toast('Корзина работает в SSH/SFTP-сессиях');
   const load = async () => {
@@ -528,8 +533,15 @@ async function sftpTrash(t) {
     const items = r.out.split('\n').filter(Boolean).map(l => { const [id, p, sz] = l.split('|'); return { id, p, size: +sz || 0, when: new Date(+id.split('_')[0] * 1000) }; }).reverse();
     const b = $('#toolBody'); b.innerHTML = '';
     const total = items.reduce((a, x) => a + x.size, 0);
-    b.append(h('div', { class: 'p14bar' }, h('span', {}, `В корзине: ${items.length} · ${fmtBytes(total)}`), h('span', { class: 'grow' }), items.length ? btn('Очистить корзину', async () => { if (!confirm('Удалить всё из корзины насовсем?')) return; await api.srvExec(t.id, 'rm -rf "$HOME/.apex-trash"'); toast('Корзина очищена'); load(); }, 'danger') : null),
-      items.length ? tbl(['Файл', 'Откуда', 'Удалён', 'Размер', ''], items.map(x => h('tr', {}, h('td', {}, h('b', {}, x.p.split('/').pop())), h('td', { class: 'small' }, x.p), h('td', { class: 'small' }, x.when.toLocaleString('ru')), h('td', {}, fmtBytes(x.size)),
+    const days = parseInt(sub('ssh').trashDays ?? 30, 10) || 0;
+    const autoSel = h('select', { class: 'sortsel', title: 'Автоочистка корзины' }, ...[['0', 'никогда'], ['7', '7 дней'], ['14', '14 дней'], ['30', '30 дней'], ['90', '90 дней']].map(([v, l]) => h('option', { value: v }, l)));
+    autoSel.value = String(days); if (autoSel.selectedIndex < 0) autoSel.value = '30';
+    autoSel.onchange = async () => { await saveSettings({ ssh: { ...sub('ssh'), trashDays: +autoSel.value } }); toast(+autoSel.value ? `Файлы старше ${autoSel.value} дней будут удаляться сами` : 'Автоочистка выключена'); load(); };
+    const left = x => { if (!days) return '—'; const d = Math.ceil((x.when.getTime() + days * 86400000 - Date.now()) / 86400000); return d <= 0 ? 'сегодня' : d === 1 ? 'через 1 день' : `через ${d} дн.`; };
+    if (window.trashBadge) trashBadge(t, total);
+    b.append(h('div', { class: 'trashsum' }, h('span', { class: 'big' }, '🗑 ' + fmtBytes(total)), h('span', { class: 'dim' }, `${items.length} файл(ов) в корзине на сервере`), h('span', { class: 'grow' }), h('label', { class: 'sortbox' }, h('span', {}, '⏳ Удалять старше'), autoSel)));
+    b.append(h('div', { class: 'p14bar' }, h('span', { class: 'small dim' }, days ? `Автоочистка: файл удаляется насовсем через ${days} дней после попадания в корзину (проверка при подключении, раз в день)` : 'Автоочистка выключена — файлы лежат, пока не очистишь вручную'), h('span', { class: 'grow' }), items.length ? btn('Очистить корзину', async () => { if (!confirm('Удалить всё из корзины насовсем?')) return; await api.srvExec(t.id, 'rm -rf "$HOME/.apex-trash"'); toast('Корзина очищена'); if (window.trashBadge) trashBadge(t, 0); load(); }, 'danger') : null),
+      items.length ? tbl(['Файл', 'Откуда', 'Удалён', 'Удалится', 'Размер', ''], items.map(x => h('tr', {}, h('td', {}, h('b', {}, x.p.split('/').pop())), h('td', { class: 'small' }, x.p), h('td', { class: 'small' }, x.when.toLocaleString('ru')), h('td', { class: 'small' + (days && (x.when.getTime() + days * 86400000 - Date.now()) < 3 * 86400000 ? ' warnc' : '') }, left(x)), h('td', {}, fmtBytes(x.size)),
         h('td', { class: 'acts' }, btn('↩ Вернуть', async () => { const r2 = await api.srvExec(t.id, `T=$HOME/.apex-trash; [ -e ${Q(x.p)} ] && { echo 'На этом месте уже есть файл'; exit 1; }; mkdir -p "$(dirname ${Q(x.p)})" && mv "$T/${x.id}" ${Q(x.p)} && grep -v '^${x.id}|' "$T/.index" > "$T/.i2"; mv "$T/.i2" "$T/.index"`); toast(r2.code === 0 ? 'Восстановлено' : (r2.out || r2.err).trim()); load(); if (t.sftpPath) sftpLoad(t, t.sftpPath); }),
           btn('✕', async () => { if (!confirm('Удалить насовсем?')) return; await api.srvExec(t.id, `T=$HOME/.apex-trash; rm -rf "$T/${x.id}"; grep -v '^${x.id}|' "$T/.index" > "$T/.i2"; mv "$T/.i2" "$T/.index"`); load(); }, 'danger'))))) : h('div', { class: 'hint' }, 'Корзина пуста'));
   };
@@ -583,4 +595,10 @@ async function sftpProps(t, f) {
         if (r.ok === false || (r.code != null && r.code !== 0)) return toast('Не получилось: ' + (r.error || r.err), 6000);
         toast('Права изменены: ' + oct.value); hideModal('#dlgTool'); sftpLoad(t, t.sftpPath);
       }, 'ok'))));
+}
+
+// 1.5.53: при открытии SFTP узнаём размер корзины (один раз на вкладку), при переключении — показываем сохранённый
+if (typeof sftpLoad === 'function') {
+  const _sl = sftpLoad;
+  sftpLoad = async function (t) { const r = await _sl.apply(this, arguments); try { if (t && t.trashBytes === undefined) { t.trashBytes = 0; trashSize(t); } else if (t) trashBadge(t, t.trashBytes); } catch { } return r; };
 }

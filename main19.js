@@ -97,5 +97,34 @@ function init(ctx) {
     }
     return { ok: true, items: out };
   });
+
+  // 1.5.53: переезд VPN — архив со старого сервера → копия на ПК → новый сервер
+  ipcMain.handle('mig:transfer', async (e, srcTab, dstTab, remote, name) => {
+    const fs = require('fs'), os = require('os');
+    try {
+      if (!ctx.getSftp) throw new Error('SFTP недоступен');
+      if (!/^\/tmp\/apex-mig[\w.-]*\.tgz$/.test(String(remote))) throw new Error('Неверный путь архива');
+      const dir = path.join(app.getPath('documents'), 'APEX Term', 'Переезд');
+      fs.mkdirSync(dir, { recursive: true });
+      const local = path.join(dir, String(name || 'vpn-backup.tgz').replace(/[^\w.-]+/g, '_'));
+      const send = (stage, done, total) => { try { e.sender.send('mig:progress', { stage, done, total }); } catch { } };
+      const a = await ctx.getSftp(srcTab);
+      await new Promise((res, rej) => a.fastGet(remote, local, { step: (t, _c, tot) => send('get', t, tot) }, er => er ? rej(er) : res()));
+      const b = await ctx.getSftp(dstTab);
+      await new Promise((res, rej) => b.fastPut(local, remote, { step: (t, _c, tot) => send('put', t, tot) }, er => er ? rej(er) : res()));
+      const sha = require('crypto').createHash('sha256').update(fs.readFileSync(local)).digest('hex');
+      return { ok: true, local, size: fs.statSync(local).size, sha };
+    } catch (er) { return { ok: false, error: er.message || String(er) }; }
+  });
+  ipcMain.handle('mig:resolve', async (_e, names) => {
+    const { Resolver } = require('dns').promises; const r = new Resolver(); r.setServers(['1.1.1.1', '8.8.8.8']);
+    const out = {};
+    for (const n of (Array.isArray(names) ? names : []).slice(0, 20)) {
+      if (!/^[a-z0-9.-]+\.[a-z0-9-]{2,}$/i.test(n)) { out[n] = []; continue; }
+      try { out[n] = await r.resolve4(n); } catch { out[n] = []; }
+    }
+    return out;
+  });
+  ipcMain.handle('mig:showDir', async () => { const { shell } = require('electron'); const d = path.join(app.getPath('documents'), 'APEX Term', 'Переезд'); require('fs').mkdirSync(d, { recursive: true }); shell.openPath(d); return true; });
 }
 module.exports = { init };

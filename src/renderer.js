@@ -1019,6 +1019,7 @@ $$('.sftpbar button').forEach(b => b.onclick = async () => {
   if (a === 'rename') { if (!sftpSel) return toast('Выберите файл или папку'); const f = sftpSel; const n = await prompt2('Переименовать', 'Новое имя:', f.name); if (n && n !== f.name) { const r = await api.sftpRename(t.id, f.full, pjoin(t.sftpPath, n)); r.ok ? sftpLoad(t, t.sftpPath) : toast(r.error); } }
   if (a === 'props') { if (!sftpSel) return toast('Выберите файл или папку'); window.sftpProps ? sftpProps(t, sftpSel) : null; }
   if (a === 'search') window.sftpSearch ? sftpSearch(t, t.sftpPath) : null;
+  if (a === 'trash') window.sftpTrash ? sftpTrash(t) : null;
   if (a === 'term') { const tt = t.term ? t : null; if (!tt) return toast('У этой вкладки нет терминала'); api.write(tt.id, `cd '${t.sftpPath.replace(/'/g, `'\\''`)}'\r`); activate(tt.id); }
 });
 $('#sftpPathMenu').onclick = e => {

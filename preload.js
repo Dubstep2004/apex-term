@@ -93,6 +93,8 @@ contextBridge.exposeInMainWorld('api', {
   checkUpdate: inv('update:check'),
   installUpdate: inv('update:install'),
   updPrecheck: inv('upd:precheck'),
+  migTransfer: inv('mig:transfer'), migResolve: inv('mig:resolve'), migShowDir: inv('mig:showDir'),
+  onMigProgress: cb => ipcRenderer.on('mig:progress', (_e, p) => cb(p)),
   onUpdProgress: on('update:progress'),
   openUrl: inv('open:url'),
   onMinimize: on('win:minimize'),
