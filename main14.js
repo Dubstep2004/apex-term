@@ -32,7 +32,8 @@ function friendlyErr(e) {
     ENOENT: 'Файл или программа не найдены.'
   };
   if (map[code]) return map[code];
-  if (/Timed out while waiting for handshake/i.test(m)) return 'Сервер не ответил по SSH (таймаут). Проверьте IP и порт — возможно, это не SSH-порт.';
+  if (/Timed out while waiting for handshake/i.test(m)) return 'Сервер принял соединение, но не ответил по SSH вовремя. Если другой клиент (MobaXterm, PuTTY) подключается — увеличьте «Ждать ответа сервера» в Настройки → SSH. На самом сервере помогает строка «UseDNS no» в /etc/ssh/sshd_config. Если не подключается ничем — проверьте IP и порт.';
+  if (/Connection lost before handshake/i.test(m)) return 'Сервер закрыл соединение до начала SSH. Возможные причины: сервер заблокировал ваш IP (Fail2ban), лимит подключений (MaxStartups) или это не SSH-порт.';
   if (/All configured authentication methods failed|authentication/i.test(m)) return 'Неверный логин или пароль (или ключ не подходит).';
   if (/Cannot parse privateKey|Unsupported key format/i.test(m)) return 'Файл ключа не подходит. Нужен ключ OpenSSH, PEM или PuTTY (.ppk).';
   if (/Encrypted private (OpenSSH )?key detected/i.test(m)) return 'Ключ защищён паролем — укажите пароль ключа в настройках сессии.';

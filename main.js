@@ -546,7 +546,15 @@ function sshConfig(s, password, tabId) {
   const ssh = store.settings.ssh || {};
   const cfg = {
     host, port, username: s.user || 'root',
-    readyTimeout: 20000, tryKeyboard: true,
+    // 1.5.54: ждём ответа сервера дольше (по умолчанию 60 с) — у части серверов (UseDNS, медленные VPS) приветствие SSH приходит через 20–40 с
+    readyTimeout: Math.min(180, Math.max(10, parseInt(ssh.connTimeout, 10) || 60)) * 1000, tryKeyboard: true,
+    // старые серверы (CentOS 6/7, MikroTik, старые VPS): устаревшие алгоритмы — в самом конце списка, используются только если сервер не умеет ничего новее
+    algorithms: ssh.legacyAlgos === false ? undefined : {
+      kex: { append: ['diffie-hellman-group14-sha1', 'diffie-hellman-group-exchange-sha1', 'diffie-hellman-group1-sha1'] },
+      cipher: { append: ['aes128-cbc', 'aes192-cbc', 'aes256-cbc', '3des-cbc'] },
+      serverHostKey: { append: ['ssh-rsa', 'ssh-dss'] },
+      hmac: { append: ['hmac-sha1', 'hmac-sha1-96'] }
+    },
     keepaliveInterval: s.keepalive === false ? 0 : 15000, keepaliveCountMax: 4,
     compress: !!s.compress,
     hostVerifier: (key, verify) => {
@@ -629,7 +637,18 @@ ipcMain.handle('ssh:connect', async (_e, tabId, opts) => {
   return new Promise((resolve) => {
     const client = new Client();
     let settled = false;
-    const done = r => { if (!settled) { settled = true; resolve(r); } };
+    // 1.5.54: подсказки, если сервер долго молчит, и предупреждение об устаревшем шифровании
+    let gotIdent = false, slowT = null;
+    const userDebug = cfg.debug; cfg.debug = m => { if (/Remote ident/i.test(m)) gotIdent = true; if (userDebug) userDebug(m); };
+    const waitSec = Math.round(cfg.readyTimeout / 1000);
+    slowT = setTimeout(() => { if (settled) return; send('ssh:data', tabId, gotIdent
+      ? `\x1b[33m⏳ Сервер ответил, но долго проверяет вход… жду до ${waitSec} сек\x1b[0m\r\n`
+      : `\x1b[33m⏳ Соединение есть, но сервер пока не прислал SSH-приветствие… жду до ${waitSec} сек\x1b[0m\r\n\x1b[2m   Так бывает, когда на сервере включена проверка имени клиента (UseDNS) или сервер перегружен.\x1b[0m\r\n`); }, 8000);
+    const done = r => { if (!settled) { settled = true; clearTimeout(slowT); resolve(r); } };
+    client.on('handshake', n => {
+      const old = [n.kex, n.serverHostKey, n.cs && n.cs.cipher, n.cs && n.cs.mac].filter(x => /sha1$|group1-|group14-sha1|-cbc$|^ssh-rsa$|^ssh-dss$|hmac-sha1/.test(String(x || '')));
+      if (old.length) send('ssh:data', tabId, `\x1b[33m⚠ Сервер поддерживает только устаревшее шифрование (${old.join(', ')}). Подключение работает, но лучше обновить OpenSSH на сервере.\x1b[0m\r\n`);
+    });
     client.on('keyboard-interactive', (_n, _i, _l, prompts, finish) => finish(prompts.map(() => password || '')));
     client.on('banner', msg => { if ((store.settings.ssh || {}).showBanner !== false) emitData(tabId, msg.replace(/\r?\n/g, '\r\n')); });
     client.on('ready', () => {
